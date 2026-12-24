@@ -37,10 +37,15 @@ The user is often typing in iTerm2 while a command runs, so taking focus redirec
 - **DO** record each change (`tookWindow`, `changedTab`, `changingPane`) so `handBack` can undo it. `emit` calls `handBack` on every path.
 - **DO** use `sampleDesktop` before an action, where it may stop the command, and `noteDesktop` after one, where delivered work must not be reported as a failure.
 - **DO** give refusals a `GuidedError` with the exact next step.
-- **DO** judge a new approach by whether it interrupts the user: taking the foreground, moving their focus or switching their tab. AppleScript is allowed where it avoids that. Keep it in `scripts/iterm-programs.mjs` (what is running) and `scripts/native/ITermScripting.swift` (the text of a hidden tab).
-- **DON'T** let AppleScript activate, open or change iTerm2, or cause a permission prompt the user did not expect, which is itself an interruption. Only `tabs --processes`, a flag, may show the prompt. Default behaviour checks `mayScriptITerm`, which never prompts, and falls back when the answer is no.
+- **DO** judge a new approach by whether it interrupts the user: taking the foreground, moving their focus or switching their tab. AppleScript is allowed where it avoids that. Keep it in `scripts/iterm-programs.mjs` (what is running) and `scripts/native/ITermScripting.swift` (reading or writing one named pane).
+- **DON'T** let AppleScript activate, open or rearrange iTerm2. Its only change is `writepane`, which writes requested input to a pane named by id. **DON'T** cause a permission prompt the user did not expect, which is itself an interruption. Only `tabs --processes`, a flag, may show the prompt. Default behaviour checks `mayScriptITerm`, which never prompts, and falls back when the answer is no.
 - **DO** attribute AppleScript text to a tab only when AppleScript and accessibility agree on the tab count and which tab is showing, before and after the read.
 - **DO** address AppleScript windows by `id`. A position, including `repeat with w in windows`, points at a different window once the user clicks another one.
+- **DO** name a split pane in a hidden tab by iTerm2's session id, `p:<id>`. AppleScript gives no pane positions, so never map its order to `p1`..`pN`.
+- **DON'T** retry or fall back to keystrokes once `writepane` has been called: iTerm2 may have taken the text without answering. Throw `ScriptedWriteStopped` and keep `inputMayHaveBeenSent`.
+- **DO** check `isBroadcastSource` on every pane of the window before writing, and withhold the input if any pane is broadcasting.
+- **DON'T** use `contents of x` on a script variable inside `tell application`. iTerm2 defines `contents` for its panes, so it fails with -1728. Use `item n of list`.
+- **DON'T** compile `itermScript` in the guards. CI has no iTerm2 to supply its dictionary, so prove script changes in a scratch window.
 - **DON'T** add an operation without placing it in `navigationOperations`, `layoutOperations`, `keyboardOperations` or none of them on purpose, with a `focusDecision` guard test.
 
 ### Prompting an agent
@@ -48,7 +53,7 @@ The user is often typing in iTerm2 while a command runs, so taking focus redirec
 `scripts/native/ITermPrompt.swift` recognises the Claude Code prompt box: a rule, a `❯` line, indented continuation lines and another rule, with the terminal cursor inside.
 
 - **DON'T** treat `❯` as proof of a prompt box. Questions and permission requests mark the selected answer with it and also hold the cursor, so Return there answers for the user. Refuse whenever the shape does not match exactly.
-- **DON'T** tell a hint from a draft by its words. The text looks the same through accessibility; only the cursor position (`AXSelectedTextRange`) differs.
+- **DON'T** tell a hint from a draft by its words. The text looks the same through accessibility; only the cursor position (`AXSelectedTextRange`) differs. AppleScript gives no cursor, so a hidden box must be empty.
 - **DON'T** compare the transcript with the message exactly. It is rendered as Markdown, so `submittedCopies` compares letters and digits.
 - **DO** use ctrl-j (`promptNewline`) for a new line. Return submits.
 - **DO** support another agent by adding its observed prompt box beside this one, with guard tests for its questions as well as its empty, hint and draft states.
