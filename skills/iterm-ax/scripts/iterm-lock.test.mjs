@@ -22,7 +22,7 @@ async function fixture() {
 }
 
 describe('activity lock ownership', () => {
-  test.each(['windows', 'tabs', 'panes', 'read', 'search', 'send', 'send-key', 'prompt', 'new-tab', 'split'])(
+  test.each(['windows', 'tabs', 'panes', 'read', 'search', 'send', 'send-key', 'prompt', 'new-window', 'new-tab', 'split'])(
     'retains %s as a known lock owner under contention',
     async (operation) => {
       const f = await fixture();

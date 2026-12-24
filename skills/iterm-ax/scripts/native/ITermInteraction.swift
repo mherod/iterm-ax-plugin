@@ -6,7 +6,7 @@ enum InteractionMode: String { case background, foreground }
 
 let foregroundCapableOperations = Set([
   "switch-window", "switch-tab", "focus-pane", "panes", "read", "search", "scroll", "send",
-  "send-key", "prompt", "new-tab", "split",
+  "send-key", "prompt", "new-window", "new-tab", "split",
 ])
 
 func interactionArguments(_ input: [String]) throws -> (InteractionMode, [String]) {

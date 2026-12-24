@@ -265,7 +265,8 @@ struct NativeCommand {
 }
 
 let nativeBareOperations = Set([
-  "permissions", "inspect", "windows", "tabs", "panes", "read", "send", "prompt", "new-tab",
+  "permissions", "inspect", "windows", "tabs", "panes", "read", "send", "prompt", "new-window",
+  "new-tab",
 ])
 let nativeTargetOperations = Set([
   "switch-window", "switch-tab", "focus-pane", "search", "scroll", "send-key", "split",
@@ -410,7 +411,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   }
   try require(tabMatch == nil || op == "tabs", "--match requires tabs")
   try require(sender == nil || op == "prompt", "--from requires prompt")
-  if op == "windows" || op == "switch-window" {
+  if op == "windows" || op == "switch-window" || op == "new-window" {
     try require(
       windowRef == nil && tabRef == nil && paneRef == nil,
       "\(op) does not accept --window, --tab or --pane")
@@ -628,9 +629,11 @@ func whileTabHolds<T>(_ window: ITermWindow, tab expected: ITermTab?, _ body: ()
 
 // Decides whether this command may affect the user's keyboard, waits for a pause when it
 // may, and brings iTerm2 forward when asked. Call before the command changes anything.
+// Pass no window when the command opens its own: like new-tab, it needs a pause but does not
+// take over a window, tab or pane other than the one in use.
 func claimFocus(
   _ command: NativeCommand, app: AXUIElement, running: NSRunningApplication, pid: pid_t,
-  window: ITermWindow
+  window: ITermWindow?
 ) throws {
   let op = command.operation
   let allowed = command.interaction == .foreground
@@ -639,14 +642,17 @@ func claimFocus(
     returnsFocus: !navigationOperations.contains(op) && !layoutOperations.contains(op))
   sharedFocus = focus
   func decide() throws -> FocusDecision {
-    let windowIsKey = sameElement(liveInputFocus(app).window, window.element)
+    let windowIsKey =
+      window.map { sameElement(liveInputFocus(app).window, $0.element) } ?? true
     var changesTab = false
     var changesPane = false
-    if let tabRef = command.tabRef {
+    if let window, let tabRef = command.tabRef {
       let tabs = try discoverTabs(window)
       changesTab = !tabs[try resolveTabTarget(tabs.map(\.descriptor), ref: tabRef)].active
     }
-    if windowIsKey, !changesTab, keyboardOperations.contains(op), let paneRef = command.paneRef {
+    if let window, windowIsKey, !changesTab, keyboardOperations.contains(op),
+      let paneRef = command.paneRef
+    {
       let panes = try discoverPanes(window)
       changesPane =
         panes[try resolvePaneTarget(panes.map(\.descriptor), ref: paneRef)].focused != true
@@ -654,7 +660,7 @@ func claimFocus(
     let decision = focusDecision(
       operation: op, foregroundAllowed: allowed, itermInFront: frontmostPid() == pid,
       windowIsKey: windowIsKey, changesTab: changesTab, changesPane: changesPane)
-    if decision == .refuse { throw FocusInUse(operation: op, window: window.ref) }
+    if decision == .refuse { throw FocusInUse(operation: op, window: window?.ref ?? "iTerm2") }
     return decision
   }
   if try decide() == .lease {
@@ -1174,6 +1180,60 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
         "beforePosition": beforePos as Any? ?? NSNull(),
         "afterPosition": afterPos as Any? ?? NSNull(),
         "stopReason": stopReason,
+      ],
+    ])
+    return 0
+  }
+
+  // new-window
+  if command.operation == "new-window" {
+    try claimFocus(command, app: app, running: running, pid: pid, window: nil)
+    try requireFrontmost(
+      "new-window", because: "a new window opens in front and takes the keyboard")
+    let windowsBefore = discoverWindows(app, pid: pid)
+    if let main = windowsBefore.first(where: \.main) { try requireNoModal(main.element) }
+    let menuItem = try findMenuItem(app, path: ["Shell", "New Window"])
+    try sampleDesktop("before-new-window")
+    try pressEnabled(menuItem, label: "Shell -> New Window")
+    // Compare elements, not positions: every index shifts when a window comes to the front.
+    var windowsAfter = windowsBefore
+    var added: [ITermWindow] = []
+    _ = waitUntil(3) {
+      windowsAfter = discoverWindows(app, pid: pid)
+      added = windowsAfter.filter { window in
+        !windowsBefore.contains { sameElement($0.element, window.element) }
+      }
+      guard added.count == 1, added[0].cgWindowId != nil, added[0].focused else { return false }
+      return (try? discoverPanes(added[0]))?.isEmpty == false
+    }
+    try require(
+      !added.isEmpty,
+      "No window appeared after Shell -> New Window (still \(windowsAfter.count)); run windows before retrying"
+    )
+    // The user can open one at the same moment, and nothing says which is which.
+    try require(
+      added.count == 1,
+      "\(added.count) windows appeared after Shell -> New Window; run windows to choose one")
+    noteDesktop("after-new-window")
+    let window = added[0]
+    let tabs = try discoverTabs(window)
+    let panes = try discoverPanes(window)
+    guard let pane = panes.first else {
+      throw Failure(
+        description:
+          "Window \(window.ref) opened, but its terminal pane was not exposed; run panes before continuing")
+    }
+    try emit([
+      "operation": "new-window",
+      "status": "ok",
+      "pid": pid,
+      "observedAt": nowISO(),
+      "window": window.summary(tabCount: tabs.count, paneCount: panes.count),
+      "tab": (tabs.first(where: \.active) ?? tabs[0]).receipt,
+      "pane": pane.receipt(),
+      "created": [
+        "windowCountBefore": windowsBefore.count,
+        "windowCountAfter": windowsAfter.count,
       ],
     ])
     return 0

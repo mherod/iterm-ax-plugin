@@ -107,6 +107,29 @@ describe('compactOutput validation and projection', () => {
     });
   });
 
+  test('reports the window that was opened and says when it lost the keyboard', () => {
+    const receipt = {
+      operation: 'new-window',
+      status: 'ok',
+      observedAt: '2026-01-31T10:00:00Z',
+      window: { ...sampleWindow, ref: 'w:1002', windowId: 1002, focused: true },
+      tab: sampleTab,
+      pane: samplePane,
+      created: { windowCountBefore: 1, windowCountAfter: 2 },
+    };
+    const text = formatOutput(compactOutput(receipt, 'new-window'), 'text');
+    expect(text).toContain('Opened window w:1002 (1 → 2 windows).');
+    expect(text).toContain('Read: read --window=w:1002 --tab=t1 --pane=p1');
+    expect(text).not.toContain('does not have the keyboard');
+
+    const behind = { ...receipt, window: { ...receipt.window, focused: false } };
+    expect(formatOutput(compactOutput(behind, 'new-window'), 'text')).toContain(
+      'does not have the keyboard'
+    );
+    const none = { ...receipt, created: { windowCountBefore: 1, windowCountAfter: 0 } };
+    expect(() => compactOutput(none, 'new-window')).toThrow('counted none');
+  });
+
   test('projects search matches with read-range navigation hints', () => {
     const out = compactOutput(
       {

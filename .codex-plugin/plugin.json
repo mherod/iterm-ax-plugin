@@ -1,6 +1,6 @@
 {
   "name": "iterm-ax",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Read, search and navigate iTerm2 windows, tabs and split panes on macOS with a bundled Swift accessibility helper.",
   "author": {
     "name": "Matthew Herod",

@@ -20,6 +20,7 @@ const operations = new Set([
   'send',
   'send-key',
   'prompt',
+  'new-window',
   'new-tab',
   'split',
 ]);

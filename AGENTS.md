@@ -61,7 +61,7 @@ Round trips to iTerm2 dominate wall time; JS parsing and formatting stays fast. 
 ### Before committing
 
 - **DO** build after every Swift edit: `bun scripts/iterm.mjs permissions` compiles the helper, and `bun test skills/iterm-ax/scripts/iterm-native.test.mjs` compiles and runs the native guard bundle.
-- **DON'T** run mutating commands (`send`, `send-key`, `prompt`, `new-tab`, `split`, `switch-tab`) against the user's live terminal sessions as a routine check. When live proof is needed, open a scratch window, target it by `w:<windowId>`, and close it afterwards.
+- **DON'T** run mutating commands (`send`, `send-key`, `prompt`, `new-window`, `new-tab`, `split`, `switch-tab`) against the user's live terminal sessions as a routine check. When live proof is needed, open a scratch window with `new-window`, target it by `w:<windowId>`, and close it afterwards.
 
 ## Public copy
 
@@ -70,4 +70,4 @@ Applies to the GitHub repo description, README intro, plugin manifest descriptio
 - **DO** lead with the main selling point: the plugin drives the iTerm2 app you already have open through the macOS accessibility API, so there is no Python API server, no AppleScript automation setup and no tmux wrapper.
 - **DO** keep the tone plain and factual, with at most one emoji.
 - **DON'T** use dashes as punctuation (em dash `—`, en dash `–` or a spaced hyphen). Split the sentence or use a comma instead.
-- **DON'T** imply the plugin acts on its own. It sends text, sends named keys, prompts other agents, opens tabs or splits panes only when asked, and never closes tabs, panes or windows or changes iTerm2 settings.
+- **DON'T** imply the plugin acts on its own. It sends text, sends named keys, prompts other agents, opens windows or tabs and splits panes only when asked, and never closes tabs, panes or windows or changes iTerm2 settings.

@@ -30,7 +30,7 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
 - If the user types or clicks while focus is borrowed, the command stops at once. `send` reports how much was typed (`typed.characters` of `typed.of`).
 - `focusReturn` reports what was handed back: `pane`, `tab`, `window`, `app`. A click inside iTerm2 is taken as the user choosing where to be, so focus is left there (`left-to-user`).
 - Navigation and layout commands leave focus where they put it, because that is what they are for. If one fails, its part is undone.
-- These need iTerm2 in front, because it disables the menu items while another app is active: `new-tab`, `split`, `--allow-clipboard`, and any command that must move focus between split panes.
+- These need iTerm2 in front: `new-window` and `new-tab`, because what they open takes the keyboard, and `split`, `--allow-clipboard` and any command that must move focus between split panes, because iTerm2 disables their menu items while another app is active.
 
 ## Discovery and Navigation
 
@@ -79,10 +79,11 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
 - `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN]`: gives a message to a coding agent running in the pane.
   - Types only when the pane shows a Claude Code prompt box (a `❯` line between two rules) that holds the cursor and no draft. A question, a permission request, a shell or another agent stops it with nothing typed.
   - Hints such as `Try "..."` look like typed text but leave the cursor in front of them. If the text turns out to be a draft with the cursor moved to its start, the one character typed is removed and the command stops.
-  - Sends `[Automated message from NAME via iterm-ax, not typed by the user] TEXT`. `NAME` defaults to `another agent` and takes up to 60 characters without brackets. The label also stops text such as `/clear` from running as a command.
+  - Sends `[Automated message from NAME via iterm-ax, not typed by the user] TEXT`. `NAME` defaults to `another agent` and takes up to 60 characters without brackets. The label also stops text such as `/clear` or `!ls` from running as a command. When the user asks for one of those, use `send` without `--submit`, read the prompt box, then `send-key enter`.
   - Accepts 1–4000 characters. Newlines stay inside the message. Tabs are rejected, because agents treat them as a command.
   - Presses Return once, after the prompt box shows the whole message and nothing else. It never presses it again.
   - Watches the pane for up to 3 seconds and reports `prompt.outcome`: `started`, `queued` (the agent is busy and reads it later) or `unconfirmed` (submitted, but the screen does not show what became of it). `started` means the agent took the message, not that it finished: use `read` for the reply.
+- `new-window`: invokes `Shell → New Window`, then finds the one window that was not there before and reports it with its tab and pane. Takes no target flags. The new window keeps the keyboard. If several windows appear at once, it stops and asks you to choose with `windows`. Needs iTerm2 in front. The shell may still be starting, so `read` the pane before you `send` to it.
 - `new-tab [--window=REF]`: invokes `Shell → New Tab` on the verified main window and confirms tab count increased by 1. Needs iTerm2 in front, because iTerm2 brings itself forward whenever it opens a tab.
 - `split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]`: invokes `Shell → Split Horizontally with Current Profile` or `Split Vertically with Current Profile`, confirms pane count increased by 1 and reports the new pane. Needs iTerm2 in front. Pane references are positions, so run `panes` again after a split.
 

@@ -53,7 +53,7 @@ struct UserInterrupted: GuidedError {
 }
 
 let navigationOperations = Set(["switch-window", "switch-tab", "focus-pane"])
-let layoutOperations = Set(["new-tab", "split"])
+let layoutOperations = Set(["new-window", "new-tab", "split"])
 let keyboardOperations = navigationOperations.union(layoutOperations)
   .union(["send", "send-key", "prompt"])
 

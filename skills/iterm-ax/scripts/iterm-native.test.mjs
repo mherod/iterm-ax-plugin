@@ -52,6 +52,8 @@ const SEAM_CASES = [
   ['prompt', '--text=run the tests'],
   ['prompt', '--text=/clear\nline two', '--from=build agent', '--window=w:1001', '--tab=t2', '--pane=p1'],
   ['--interaction=foreground', 'prompt', '--text=--from=x'],
+  ['new-window'],
+  ['--interaction=foreground', 'new-window'],
   ['new-tab'],
   ['new-tab', '--window=w1'],
   ['split', 'horizontal'],
@@ -136,7 +138,7 @@ do {
 }
 
 // 2. Interaction mode & foreground ownership guards
-for op in ["switch-window", "switch-tab", "focus-pane", "panes", "read", "search", "scroll", "send", "send-key", "prompt", "new-tab", "split"] {
+for op in ["switch-window", "switch-tab", "focus-pane", "panes", "read", "search", "scroll", "send", "send-key", "prompt", "new-window", "new-tab", "split"] {
   let parsed = try interactionArguments(["--interaction=foreground", op])
   check(parsed.0 == .foreground && parsed.1 == [op], "foreground allowed for \(op)")
 }
@@ -315,7 +317,11 @@ func decision(
     operation: op, foregroundAllowed: allowed, itermInFront: front, windowIsKey: key,
     changesTab: tab, changesPane: pane)
 }
-for op in ["send", "send-key", "prompt", "new-tab", "split"] {
+for flag in ["--window=w1", "--tab=t1", "--pane=p1"] {
+  do { _ = try parseNativeArguments(["new-window", flag]); fatalError("new-window accepted \(flag)") }
+  catch { check(error is Failure, "new-window opens its own window, so it rejects \(flag)") }
+}
+for op in ["send", "send-key", "prompt", "new-window", "new-tab", "split"] {
   check(decision(op, key: false) == .refuse, "background \(op) never takes the user's window")
   check(decision(op, tab: true) == .refuse, "background \(op) never takes the user's tab")
   check(decision(op, pane: true) == .refuse, "background \(op) never takes the user's pane")

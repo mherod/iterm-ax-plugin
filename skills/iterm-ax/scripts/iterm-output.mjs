@@ -626,6 +626,18 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     };
   }
 
+  if (operation === 'new-window') {
+    const window = projectWindow(receipt.window);
+    const tab = projectTab(receipt.tab, window.ref);
+    const pane = projectPane(receipt.pane, window.ref, tab.ref);
+    const created = asObject(receipt.created, 'created');
+    const windowCountBefore = asInt(created.windowCountBefore, 'created.windowCountBefore');
+    const windowCountAfter = asInt(created.windowCountAfter, 'created.windowCountAfter');
+    // Another window may close meanwhile, so the count need not grow, but it cannot be zero.
+    if (windowCountAfter < 1) throw new Error('new-window reported a window but counted none');
+    return { ...base, window, tab, pane, created: { windowCountBefore, windowCountAfter } };
+  }
+
   if (operation === 'new-tab') {
     const window = projectWindow(receipt.window);
     const tab = projectTab(receipt.tab, window.ref);

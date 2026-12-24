@@ -41,6 +41,7 @@ const bareCommands = new Set([
   'read',
   'send',
   'prompt',
+  'new-window',
   'new-tab',
   '--help',
 ]);
@@ -329,11 +330,12 @@ export function parseCLI(argv) {
       throw usageError('--ui, --filter and --depth require inspect --ui');
 
     if (match !== undefined && op !== 'tabs') throw usageError('--match requires tabs');
-    if (windowRef !== undefined && ['permissions', 'windows', 'switch-window'].includes(op))
+    const windowless = ['permissions', 'windows', 'switch-window', 'new-window'];
+    if (windowRef !== undefined && windowless.includes(op))
       throw usageError(`${op} does not accept --window`);
     if (
       tabRef !== undefined &&
-      ['permissions', 'inspect', 'windows', 'tabs', 'switch-window', 'switch-tab', 'new-tab'].includes(op)
+      [...windowless, 'inspect', 'tabs', 'switch-tab', 'new-tab'].includes(op)
     )
       throw usageError(`${op} does not accept --tab`);
     if (
@@ -670,6 +672,12 @@ function renderText(compact) {
     lines.push(
       `Scrolled ${compact.window.ref}/${compact.pane.ref} ${sc.direction} (${sc.completedSteps} step${sc.completedSteps === 1 ? '' : 's'}, ${sc.stopReason}): ${fmtPct(sc.beforePosition)} → ${fmtPct(sc.afterPosition)}.`
     );
+    lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);
+  } else if (compact.operation === 'new-window') {
+    lines.push(
+      `Opened window ${compact.window.ref} (${compact.created.windowCountBefore} → ${compact.created.windowCountAfter} windows).`
+    );
+    if (!compact.window.focused) lines.push('It does not have the keyboard: another window took focus.');
     lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);
   } else if (compact.operation === 'new-tab') {
     lines.push(

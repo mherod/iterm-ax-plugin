@@ -25,6 +25,7 @@ All structured `--format=json` outputs include:
 | `pane` | `{index, ref, description, cwd, focused, bounds, characterCount, lineCount?, cursorLine, selectedTextLength, scrollPosition, scrollBarHidden, scrollBarSettable, scrollable, scrollActions, visibleCharacterRange, selectedTextRange, navigation}`. `focused` is `null` when iTerm2 does not expose which pane has focus. `cursorLine` counts from 1 |
 | `windows` (for `tabs`) | `[{window, tabs}]`, with `match`, `windowCount` and `totalTabs` beside it. With `--match`, windows without a match are left out |
 | `switch` (for `switch-tab`) | `{requested, attempted, changed, tabChanged, windowChanged, from, to, fromWindow, toWindow}` |
+| `created` (for `new-window`) | `{windowCountBefore, windowCountAfter}`, beside the new `window`, `tab` and `pane` |
 | `prompt` (for `prompt`) | `{from, message, outcome, boxBefore, boxAfter}`. `message` is the labelled text as sent, `outcome` is `started`, `queued` or `unconfirmed`, `boxBefore` is `empty` or `hint`, and `boxAfter` is what the prompt box showed last, or `null` if it was not showing |
 | `typed` | On a stopped `send` or `prompt`: `{characters, of}`, how much of the text had been typed |
 | `focusReturn` | Present when the command borrowed focus: `{state, returned, missed?, userIntervened}`. `state` is `returned`, `incomplete` or `left-to-user`; items are `pane`, `tab`, `window`, `app` |

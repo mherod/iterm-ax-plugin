@@ -12,7 +12,7 @@ With this plugin, your assistant can:
 - report observed working directories (`AXDocument`), cursor line, selection state and scroll position
 - search the exposed terminal buffer of one pane or all panes in the active tab with surrounding context lines
 - scroll a pane up, down, to the top or to the bottom of scrollback
-- open a new tab or split a pane horizontally or vertically when you ask it to
+- open a new window or tab, or split a pane horizontally or vertically, when you ask it to
 - send text or a named control key such as `ctrl-c`, `enter` or `escape` to a verified pane when you ask it to
 - give a message to a coding agent running in another tab or pane, and tell you whether it started on it or queued it
 
@@ -93,7 +93,7 @@ All commands go through one entrypoint, `bun skills/iterm-ax/scripts/iterm.mjs <
 | Navigation | `switch-window REF`, `switch-tab REF [--window=REF]`, `focus-pane REF [--window=REF] [--tab=REF]` |
 | Reading and search | `read [--window=REF] [--tab=REF] [--pane=REF] [--visible\|--tail=N\|--from-line=N --to-line=N]`, `search QUERY [--all-panes] [--context=N] [--ignore-case] [--limit=N]` |
 | Scrolling | `scroll up\|down\|top\|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=REF]` |
-| Terminal input and layout | `send --text=TEXT [--submit] [--allow-clipboard]`, `send-key KEY`, `new-tab`, `split horizontal\|vertical` |
+| Terminal input and layout | `send --text=TEXT [--submit] [--allow-clipboard]`, `send-key KEY`, `new-window`, `new-tab`, `split horizontal\|vertical` |
 | Prompting an agent | `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=REF]` |
 
 A few examples:
@@ -126,7 +126,7 @@ There are no config files. Behaviour is set per command with these flags:
 | Flag | Applies to | Default | Description |
 |---|---|---|---|
 | `--format=text\|json\|full-json` | all | `text` | Trimmed plain text, full captured text as JSON, or JSON with the native accessibility receipt and diagnostics |
-| `--interaction=background\|foreground` | navigation, `panes`, reading, scroll, input and layout commands | `background` | `foreground` may bring iTerm2 to the front once, or borrow focus while you are using it. Use it only when you allow it for that command. `new-tab`, `split`, `--allow-clipboard` and switching split panes need iTerm2 in front |
+| `--interaction=background\|foreground` | navigation, `panes`, reading, scroll, input and layout commands | `background` | `foreground` may bring iTerm2 to the front once, or borrow focus while you are using it. Use it only when you allow it for that command. `new-window`, `new-tab`, `split`, `--allow-clipboard` and switching split panes need iTerm2 in front |
 | `--window=REF` | `inspect`, `tabs`, `panes`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-tab`, `split` | main window (`tabs` and `switch-tab` by title: every window) | Window ID (`w:1234`), 1-based index (`w1`) or exact unique window title |
 | `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split` |
 | `--match=TEXT` | `tabs` | off | Lists only tabs whose title contains the text, ignoring case |
