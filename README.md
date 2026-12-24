@@ -14,6 +14,7 @@ With this plugin, your assistant can:
 - scroll a pane up, down, to the top or to the bottom of scrollback
 - open a new tab or split a pane horizontally or vertically when you ask it to
 - send text or a named control key such as `ctrl-c`, `enter` or `escape` to a verified pane when you ask it to
+- give a message to a coding agent running in another tab or pane, and tell you whether it started on it or queued it
 
 It starts in the background and is built to share iTerm2 with you. While you are using iTerm2, background commands never take the keyboard from the window, tab or pane you are in. Use `--interaction=foreground` only when you allow bringing iTerm2 forward for that command. It waits for a pause in your typing, stops if you type or click, and hands focus back when it is done.
 
@@ -93,6 +94,7 @@ All commands go through one entrypoint, `bun skills/iterm-ax/scripts/iterm.mjs <
 | Reading and search | `read [--window=REF] [--tab=REF] [--pane=REF] [--visible\|--tail=N\|--from-line=N --to-line=N]`, `search QUERY [--all-panes] [--context=N] [--ignore-case] [--limit=N]` |
 | Scrolling | `scroll up\|down\|top\|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=REF]` |
 | Terminal input and layout | `send --text=TEXT [--submit] [--allow-clipboard]`, `send-key KEY`, `new-tab`, `split horizontal\|vertical` |
+| Prompting an agent | `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=REF]` |
 
 A few examples:
 
@@ -110,7 +112,10 @@ bun $I switch-tab t2
 bun $I switch-tab 'dev server'
 bun $I send --text='git status' --submit
 bun $I send-key ctrl-c
+bun $I prompt --text='Please run the tests' --from='the docs agent' --tab='api tests'
 ```
+
+`prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It types only into an empty prompt box, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words.
 
 Every read and listing prints references, such as `w:1234`, `t2`, `p1`, and `--from-line`/`--to-line` hints, that you can pass to the next command. [`SKILL.md`](skills/iterm-ax/SKILL.md) has the complete command guide and safety rules. [`references/output-format.md`](skills/iterm-ax/references/output-format.md) describes the output, line slicing and limits.
 
@@ -122,14 +127,15 @@ There are no config files. Behaviour is set per command with these flags:
 |---|---|---|---|
 | `--format=text\|json\|full-json` | all | `text` | Trimmed plain text, full captured text as JSON, or JSON with the native accessibility receipt and diagnostics |
 | `--interaction=background\|foreground` | navigation, `panes`, reading, scroll, input and layout commands | `background` | `foreground` may bring iTerm2 to the front once, or borrow focus while you are using it. Use it only when you allow it for that command. `new-tab`, `split`, `--allow-clipboard` and switching split panes need iTerm2 in front |
-| `--window=REF` | `inspect`, `tabs`, `panes`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `new-tab`, `split` | main window (`tabs` and `switch-tab` by title: every window) | Window ID (`w:1234`), 1-based index (`w1`) or exact unique window title |
-| `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split` |
+| `--window=REF` | `inspect`, `tabs`, `panes`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-tab`, `split` | main window (`tabs` and `switch-tab` by title: every window) | Window ID (`w:1234`), 1-based index (`w1`) or exact unique window title |
+| `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split` |
 | `--match=TEXT` | `tabs` | off | Lists only tabs whose title contains the text, ignoring case |
-| `--pane=REF` | `read`, `search`, `scroll`, `send`, `send-key`, `split` | focused pane | 1-based spatial pane index (`p1`, top-to-bottom then left-to-right) |
+| `--pane=REF` | `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | focused pane | 1-based spatial pane index (`p1`, top-to-bottom then left-to-right) |
 | `--visible` / `--tail=N` / `--from-line=N` / `--to-line=N` | `read` | `--tail=80` | Select the visible viewport, trailing 1–5000 lines, or an exact 1-based line range |
 | `--all-panes` / `--context=N` / `--ignore-case` / `--limit=N` | `search` | target pane, 1 line context, 50 matches | Search all split panes in the active tab, tune context (0–10) and match cap (1–200) |
 | `--pages=N` | `scroll up\|down` | `1` | Scroll 1–20 pages, stopping early on no progress |
 | `--submit` | `send` | off | Press Return once after sending text |
+| `--from=NAME` | `prompt` | `another agent` | Who the message is from, up to 60 characters, shown in its label |
 | `--allow-clipboard` | `send` | off | Allows temporary clipboard paste via Edit → Paste, with best-effort restore |
 | `--lock-timeout=SECONDS` | all | `30` | How long to wait for another running helper command to finish (0–120) |
 
@@ -172,6 +178,7 @@ Pull requests are welcome. Before opening one, run `bun run test` and `bun run v
 
 - macOS only. The helper depends on iTerm2's accessibility tree, so an iTerm2 update or custom window style can change it. When a layout does not match, the helper stops and suggests `inspect --ui` for diagnosis.
 - iTerm2 has no way to type into a split pane without focusing it. To send text to a pane you are not in, the helper needs `--interaction=foreground` and holds focus for a moment.
+- `prompt` recognises the Claude Code prompt box. With other agents it stops without typing; use `send` for those.
 - Tabs that are not showing expose only their titles. Reading one shows it briefly, then puts your tab back.
 - Only terminal buffer text iTerm2 exposes through `AXTextArea` can be read without scrolling. Content beyond the exposed buffer remains unknown.
 

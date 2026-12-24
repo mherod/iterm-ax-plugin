@@ -19,6 +19,7 @@ The Bun wrapper compiles the explicit Swift source bundle declared in `scripts/i
 | `scripts/native/ITermUI.swift` | Read-only `inspect --ui` bounded diagnostic capture, secure-field redaction, `terminal-content` omission and after-error observations. |
 | `scripts/native/ITermSharing.swift` | Sharing iTerm2 with its user: when focus may be taken (`focusDecision`), waiting for a pause in physical input, noticing the user mid-command, and handing back pane, tab, window and app (`SharedFocus`). |
 | `scripts/native/ITermInteraction.swift` | Interaction mode parsing, `heldInput()`, `ForegroundInteraction`, covered-window geometry, `AXMenuBar` lookup, tab/button press helpers, strict `NamedTerminalKey` allowlist, Unicode `CGEvent` posting and guarded `withPasteClipboard`. |
+| `scripts/native/ITermPrompt.swift` | Prompting an agent: finding the prompt box (`findPromptBox`), telling a draft from a hint, the sender label, typing and submitting (`deliverPrompt`), and what became of the message (`sightPrompt`). |
 
 ## Observed iTerm2 AX Details
 

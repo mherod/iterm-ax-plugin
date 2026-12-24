@@ -187,6 +187,30 @@ function projectTyped(value) {
   return typed;
 }
 
+const visibleText = (value) => value.replace(/[\s\0\ufe0f]/g, '');
+
+// Checks the helper's account of a prompt against the text it says it saw.
+function projectPrompt(value, delivery) {
+  asObject(value, 'prompt');
+  const from = asString(value.from, 'prompt.from');
+  const message = asString(value.message, 'prompt.message');
+  const outcome = asString(value.outcome, 'prompt.outcome');
+  const boxBefore = asString(value.boxBefore, 'prompt.boxBefore');
+  const boxAfter = asString(value.boxAfter, 'prompt.boxAfter', true);
+  requireField(['started', 'queued', 'unconfirmed'].includes(outcome), 'prompt.outcome');
+  requireField(['empty', 'hint'].includes(boxBefore), 'prompt was typed over existing text');
+  requireField(delivery.submit === true, 'prompt was not submitted');
+  requireField(
+    message.startsWith(`[Automated message from ${from} via iterm-ax, not typed by the user] `),
+    'prompt is missing its sender label'
+  );
+  requireField(
+    outcome === 'unconfirmed' || (boxAfter !== null && visibleText(boxAfter) !== visibleText(message)),
+    `prompt reported as ${outcome} while still in the prompt box`
+  );
+  return { from, message, outcome, boxBefore, boxAfter };
+}
+
 function projectProbe(value) {
   if (!value || typeof value !== 'object') return null;
   const probe = {
@@ -636,7 +660,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     };
   }
 
-  if (operation === 'send' || operation === 'send-key') {
+  if (['send', 'send-key', 'prompt'].includes(operation)) {
     const window = projectWindow(receipt.window);
     const tab = projectTab(receipt.tab, window.ref);
     const pane = projectFocusedPane(receipt.pane, window.ref, tab.ref, 'delivery target');
@@ -646,6 +670,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
       window,
       tab,
       pane,
+      ...(operation === 'prompt' ? { prompt: projectPrompt(receipt.prompt, delivery) } : {}),
       inputMayHaveBeenSent: asBool(receipt.inputMayHaveBeenSent, 'inputMayHaveBeenSent'),
       ...(receipt.clipboardRestoration
         ? { clipboardRestoration: asString(receipt.clipboardRestoration, 'clipboardRestoration') }

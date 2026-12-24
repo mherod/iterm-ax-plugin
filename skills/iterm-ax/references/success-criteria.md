@@ -16,6 +16,7 @@ Verification checklist for iTerm AX helper behavior and acceptance checks. See [
 - [ ] `search` scans exposed buffers in one pane or `--all-panes` without opening iTerm2's Find bar, respecting `--context`, `--ignore-case` and `--limit`.
 - [ ] `scroll` supports `up`, `down`, `top` and `bottom` with bounded `--pages=N`, no-progress detection and before/after scroll telemetry.
 - [ ] `send` and `send-key` enforce held-input, modal, window-ID and exact focused-pane checks, support opt-in `--allow-clipboard` with preservation/restoration, enforce the strict `NamedTerminalKey` allowlist, and report `inputMayHaveBeenSent` accurately on failure without auto-replay.
+- [ ] `prompt` types only into an empty Claude Code prompt box, labels the message, presses Return once after the box shows the whole message, reports `started`, `queued` or `unconfirmed`, and leaves drafts, questions and shells untouched.
 - [ ] `new-tab` and `split` act via verified `AXMenuBar` items and verify tab/pane count growth before reporting success.
 - [ ] All five manifests (`package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`) plus `.agents/plugins/marketplace.json` pass `bun run validate`.
 - [ ] All Bun unit tests and the compiled Swift native guard harness (`bun run test`) pass cleanly with synthetic fixtures only.

@@ -40,6 +40,7 @@ const bareCommands = new Set([
   'panes',
   'read',
   'send',
+  'prompt',
   'new-tab',
   '--help',
 ]);
@@ -104,6 +105,19 @@ export function validateSendText(raw) {
   return normalized;
 }
 
+function validSender(value) {
+  if (Array.from(validRef(value, '--from')).length > 60 || /[[\]]/.test(value))
+    throw usageError('--from accepts at most 60 characters without brackets');
+  return value;
+}
+
+function validatePromptText(text) {
+  if (text === undefined) throw usageError('prompt requires --text=TEXT');
+  if (text.trim() === '') throw usageError('prompt requires text other than whitespace');
+  if (text.trim().includes('\t'))
+    throw usageError('prompt text cannot contain tabs, which agents treat as a command');
+}
+
 export function parseCLI(argv) {
   if (!Array.isArray(argv) || argv.some((argument) => typeof argument !== 'string'))
     throw usageError('Arguments must be strings');
@@ -123,6 +137,7 @@ export function parseCLI(argv) {
     searchLimit,
     pages;
   let text,
+    from,
     submit = false,
     allowClipboard = false;
   const uiOptions = {};
@@ -258,6 +273,11 @@ export function parseCLI(argv) {
         text = validateSendText(argument.slice('--text='.length));
         continue;
       }
+      if (argument.startsWith('--from=')) {
+        if (from !== undefined) throw usageError('Specify --from only once');
+        from = validSender(argument.slice('--from='.length));
+        continue;
+      }
       if (argument === '--submit') {
         if (submit) throw usageError('Specify --submit only once');
         submit = true;
@@ -318,7 +338,7 @@ export function parseCLI(argv) {
       throw usageError(`${op} does not accept --tab`);
     if (
       paneRef !== undefined &&
-      !['read', 'search', 'scroll', 'send', 'send-key', 'split'].includes(op)
+      !['read', 'search', 'scroll', 'send', 'send-key', 'prompt', 'split'].includes(op)
     )
       throw usageError(`${op} does not accept --pane`);
 
@@ -361,10 +381,15 @@ export function parseCLI(argv) {
     if (op === 'split' && !['horizontal', 'vertical'].includes(args[1]))
       throw usageError('split requires horizontal or vertical');
 
+    if (from !== undefined && op !== 'prompt') throw usageError('--from requires prompt');
     if (op === 'send') {
       if (text === undefined) throw usageError('send requires --text=TEXT');
+    } else if (op === 'prompt') {
+      validatePromptText(text);
+      if (submit || allowClipboard)
+        throw usageError('prompt always types and submits; omit --submit and --allow-clipboard');
     } else if (text !== undefined || submit || allowClipboard) {
-      throw usageError('--text, --submit and --allow-clipboard require send');
+      throw usageError('--text requires send or prompt; --submit and --allow-clipboard require send');
     }
 
     if (op === 'send-key' && !NAMED_KEYS.has(args[1]))
@@ -393,6 +418,7 @@ export function parseCLI(argv) {
     ...(searchLimit !== undefined ? { searchLimit } : {}),
     ...(pages !== undefined ? { pages } : {}),
     ...(text !== undefined ? { text } : {}),
+    ...(from !== undefined ? { from } : {}),
     ...(submit ? { submit } : {}),
     ...(allowClipboard ? { allowClipboard } : {}),
     ...(uiSeen.has('ui')
@@ -432,6 +458,12 @@ function formatNavCommand(nav) {
   return [nav.command, ...(nav.args ?? []).map(quoted)].join(' ');
 }
 
+const promptOutcomes = {
+  started: 'The agent has started on it.',
+  queued: 'The agent is busy, so the message is queued and will be read later.',
+  unconfirmed: 'Submitted, but the screen does not show whether the agent took it. Read the pane; do not resend.',
+};
+
 const focusItems = { pane: 'pane', tab: 'tab', window: 'window', app: 'the previous app' };
 
 function formatFocusReturn(focus) {
@@ -469,7 +501,7 @@ function renderText(compact) {
       lines.push('Warning: input may already have reached the terminal.');
     else if (compact.inputMayHaveBeenSent === false)
       lines.push('Nothing was sent to the terminal.');
-    if (compact.typed)
+    if (compact.typed?.characters)
       lines.push(`Typed ${compact.typed.characters} of ${compact.typed.of} characters.`);
     if (compact.clipboardRestoration) lines.push(`Clipboard: ${compact.clipboardRestoration}.`);
     if (compact.focusReturn) lines.push(formatFocusReturn(compact.focusReturn));
@@ -648,6 +680,13 @@ function renderText(compact) {
     lines.push(
       `Split ${compact.created.direction} in ${compact.window.ref}/${compact.tab.ref}: new pane ${compact.pane.ref} (${compact.created.paneCountBefore} → ${compact.created.paneCountAfter} panes).`
     );
+    lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);
+  } else if (compact.operation === 'prompt') {
+    const p = compact.prompt;
+    lines.push(
+      `Prompted the agent in ${compact.window.ref}/${compact.tab.ref}/${compact.pane.ref} as ${short(p.from, 60)}: ${p.outcome}.`
+    );
+    lines.push(promptOutcomes[p.outcome]);
     lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);
   } else if (compact.operation === 'send' || compact.operation === 'send-key') {
     const d = compact.delivery;

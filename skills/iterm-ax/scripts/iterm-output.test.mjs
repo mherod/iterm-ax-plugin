@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { formatOutput } from './iterm-format.mjs';
 import { compactOutput } from './iterm-output.mjs';
 
 const sampleWindow = {
@@ -187,6 +188,47 @@ describe('compactOutput validation and projection', () => {
     expect(receipt(samplePane).pane.ref).toBe('p1');
     for (const focused of [false, null])
       expect(() => receipt({ ...samplePane, focused })).toThrow('was not verified as focused');
+  });
+
+  describe('prompt', () => {
+    const prompt = {
+      from: 'build agent',
+      message: '[Automated message from build agent via iterm-ax, not typed by the user] run the tests',
+      outcome: 'started',
+      boxBefore: 'empty',
+      boxAfter: '',
+    };
+    const receipt = (fields = {}, sent = { submit: true }, pane = samplePane) =>
+      ok('prompt', {
+        inputMayHaveBeenSent: true,
+        delivery: { ...delivery, ...sent },
+        pane,
+        prompt: { ...prompt, ...fields },
+      });
+
+    test.each([
+      ['started', 'The agent has started on it.'],
+      ['queued', 'the message is queued'],
+      ['unconfirmed', 'do not resend'],
+    ])('reports %s with what it means', (outcome, meaning) => {
+      const out = receipt({ outcome });
+      expect(out.prompt.outcome).toBe(outcome);
+      const text = formatOutput(out, 'text');
+      expect(text).toContain(`Prompted the agent in w:1001/t1/p1 as build agent: ${outcome}.`);
+      expect(text).toContain(meaning);
+    });
+
+    test('rejects a receipt that contradicts itself', () => {
+      expect(() => receipt({ boxAfter: prompt.message.replace(/ /g, '\n') })).toThrow('still in the prompt box');
+      expect(() => receipt({ boxAfter: null })).toThrow('still in the prompt box');
+      expect(receipt({ boxAfter: null, outcome: 'unconfirmed' }).prompt.boxAfter).toBeNull();
+      expect(() => receipt({ boxBefore: 'draft' })).toThrow('typed over existing text');
+      expect(() => receipt({ outcome: 'delivered' })).toThrow('prompt.outcome');
+      expect(() => receipt({ message: 'run the tests' })).toThrow('missing its sender label');
+      expect(() => receipt({ from: 'someone else' })).toThrow('missing its sender label');
+      expect(() => receipt({}, { submit: false })).toThrow('was not submitted');
+      expect(() => receipt({}, undefined, { ...samplePane, focused: false })).toThrow('was not verified as focused');
+    });
   });
 
   test('focus-pane must report the requested pane', () => {

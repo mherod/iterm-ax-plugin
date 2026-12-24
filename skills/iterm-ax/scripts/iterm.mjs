@@ -15,7 +15,7 @@ import {
 } from './iterm-native-build.mjs';
 
 const usage =
-  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN] | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
+  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN] | prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN] | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
 
 let format = 'text';
 let requestedOperation;
@@ -62,6 +62,10 @@ try {
       '--interaction=foreground waits for a pause in typing, borrows focus and hands it back.',
       'new-tab, split, --allow-clipboard and moving between split panes need iTerm2 in front.',
       '',
+      'prompt gives a message to a coding agent such as Claude Code. It stops if the prompt box holds',
+      'a draft or the agent is asking a question, labels the message as automated (--from names the',
+      'sender), submits it and reports started, queued or unconfirmed.',
+      '',
       `Named keys for send-key: ${Array.from(NAMED_KEYS).sort().join(', ')}.`,
       '',
       'permissions checks trust, post-event access and live iTerm2 AX reads in this execution context.',
@@ -89,7 +93,7 @@ try {
     const nativeBundle = await captureNativeBundle(ITERM_NATIVE_BUNDLE, { checkCancelled });
     const binary = await buildNativeBundle(nativeBundle, cache, { run, checkCancelled });
     const commandArgs = nativeCommandArgs(parsed);
-    const timeoutMs = ['scroll', 'focus-pane', 'send', 'new-tab', 'split'].includes(args[0])
+    const timeoutMs = ['scroll', 'focus-pane', 'send', 'prompt', 'new-tab', 'split'].includes(args[0])
       ? 60000
       : 30000;
     const { code, text } = await run([binary, ...commandArgs], timeoutMs, true);

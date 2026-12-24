@@ -76,6 +76,13 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
   - Sends one Return key only when `--submit` is explicitly passed.
 - `send-key KEY [--window=REF] [--tab=REF] [--pane=pN]`:
   - Sends one key from the strict allowlist: `enter`, `tab`, `escape`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `page-up`, `page-down`, `ctrl-c`, `ctrl-d`, `ctrl-z`, `ctrl-l`, `ctrl-a`, `ctrl-e`, `ctrl-u`, `ctrl-k`, `ctrl-w`, `ctrl-r`.
+- `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN]`: gives a message to a coding agent running in the pane.
+  - Types only when the pane shows a Claude Code prompt box (a `❯` line between two rules) that holds the cursor and no draft. A question, a permission request, a shell or another agent stops it with nothing typed.
+  - Hints such as `Try "..."` look like typed text but leave the cursor in front of them. If the text turns out to be a draft with the cursor moved to its start, the one character typed is removed and the command stops.
+  - Sends `[Automated message from NAME via iterm-ax, not typed by the user] TEXT`. `NAME` defaults to `another agent` and takes up to 60 characters without brackets. The label also stops text such as `/clear` from running as a command.
+  - Accepts 1–4000 characters. Newlines stay inside the message. Tabs are rejected, because agents treat them as a command.
+  - Presses Return once, after the prompt box shows the whole message and nothing else. It never presses it again.
+  - Watches the pane for up to 3 seconds and reports `prompt.outcome`: `started`, `queued` (the agent is busy and reads it later) or `unconfirmed` (submitted, but the screen does not show what became of it). `started` means the agent took the message, not that it finished: use `read` for the reply.
 - `new-tab [--window=REF]`: invokes `Shell → New Tab` on the verified main window and confirms tab count increased by 1. Needs iTerm2 in front, because iTerm2 brings itself forward whenever it opens a tab.
 - `split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]`: invokes `Shell → Split Horizontally with Current Profile` or `Split Vertically with Current Profile`, confirms pane count increased by 1 and reports the new pane. Needs iTerm2 in front. Pane references are positions, so run `panes` again after a split.
 

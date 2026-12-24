@@ -19,6 +19,7 @@ const operations = new Set([
   'scroll',
   'send',
   'send-key',
+  'prompt',
   'new-tab',
   'split',
 ]);

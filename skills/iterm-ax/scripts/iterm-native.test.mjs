@@ -49,6 +49,9 @@ const SEAM_CASES = [
   ['send', '--text=multi\nline', '--allow-clipboard', '--interaction=foreground'],
   ['send-key', 'ctrl-c'],
   ['send-key', 'enter', '--window=w:1001', '--tab=t2', '--pane=p1'],
+  ['prompt', '--text=run the tests'],
+  ['prompt', '--text=/clear\nline two', '--from=build agent', '--window=w:1001', '--tab=t2', '--pane=p1'],
+  ['--interaction=foreground', 'prompt', '--text=--from=x'],
   ['new-tab'],
   ['new-tab', '--window=w1'],
   ['split', 'horizontal'],
@@ -133,7 +136,7 @@ do {
 }
 
 // 2. Interaction mode & foreground ownership guards
-for op in ["switch-window", "switch-tab", "focus-pane", "panes", "read", "search", "scroll", "send", "send-key", "new-tab", "split"] {
+for op in ["switch-window", "switch-tab", "focus-pane", "panes", "read", "search", "scroll", "send", "send-key", "prompt", "new-tab", "split"] {
   let parsed = try interactionArguments(["--interaction=foreground", op])
   check(parsed.0 == .foreground && parsed.1 == [op], "foreground allowed for \(op)")
 }
@@ -312,7 +315,7 @@ func decision(
     operation: op, foregroundAllowed: allowed, itermInFront: front, windowIsKey: key,
     changesTab: tab, changesPane: pane)
 }
-for op in ["send", "send-key", "new-tab", "split"] {
+for op in ["send", "send-key", "prompt", "new-tab", "split"] {
   check(decision(op, key: false) == .refuse, "background \(op) never takes the user's window")
   check(decision(op, tab: true) == .refuse, "background \(op) never takes the user's tab")
   check(decision(op, pane: true) == .refuse, "background \(op) never takes the user's pane")
@@ -397,7 +400,76 @@ do {
   check(scrolledPosition(from: 0.4, pages: 1, document: 100, viewport: 100) == 0.4, "nothing to scroll")
 }
 
-// 10. Wrapper-to-native CLI seam check
+// 10. Prompting an agent
+do {
+  let rule = String(repeating: "─", count: 40)
+  // column counts characters on the cursor's line; nil means the user has text selected.
+  func box(_ lines: [String], line: Int, column: Int?) -> PromptBox? {
+    let start = lines.prefix(line - 1).reduce(0) { $0 + $1.utf16.count + 1 }
+    return findPromptBox(
+      rawText: lines.joined(separator: "\n"), cursorLine: line, cursorOffset: column.map { start + $0 })
+  }
+  func agent(_ shown: [String], line: Int = 4, column: Int? = 2) -> PromptBox? {
+    box(["⏺ ready", "", rule] + shown + [rule, "  status (example)"], line: line, column: column)
+  }
+  let empty = agent(["❯ "])!
+  check(empty == PromptBox(lines: 4...4, text: "", cursorAtStart: true), "empty prompt box")
+  check(!empty.holdsDraft && !empty.mayBeHint, "an empty box is neither a draft nor a hint")
+  let hint = agent(["❯ Try \"fix the tests\""])!
+  check(hint.mayBeHint && !hint.holdsDraft, "a hint leaves the cursor in front of it")
+  check(agent(["❯ half a draft"], column: 14)!.holdsDraft, "typed text is a draft")
+  check(agent(["❯ half a draft"], column: nil)!.holdsDraft, "text the user has selected is a draft")
+  let wrapped = agent(["❯ first", "  second"], line: 5, column: 8)!
+  check(wrapped.holdsDraft && wrapped.text == "first\nsecond" && wrapped.lines == 4...5, "continuation lines belong to the box")
+  check(agent(["❯\u{A0}"])?.text == "", "a no-break space follows the marker")
+
+  // Return would answer these, or run in a shell.
+  check(agent(["  Trust this folder?", "", "❯ 1. Yes", "  2. No"], line: 6) == nil, "a question is not a prompt box")
+  check(box([rule, "❯ ", rule, "  status", rule, "  Turn this on?", "  ❯ 1. Yes", "    2. No"], line: 7, column: 2) == nil, "a question below the prompt box holds the cursor")
+  check(box(["~/project", "❯ "], line: 2, column: 2) == nil, "a shell prompt is not a prompt box")
+  check(agent(["❯ "], line: 3) == nil, "the cursor is on a rule")
+  check(agent(["❯ "], line: 40) == nil, "the cursor is outside the buffer")
+  check(agent(["! "]) == nil, "another input mode is not a prompt box")
+  check(agent(["❯ one", "⏺ reply"], line: 4) == nil, "a transcript between rules is not a prompt box")
+
+  let message = labelledPrompt("Run **all** the tests\nthen stop", from: "build agent")
+  let sent = ["❯ [Automated message from build agent via iterm-ax,", "  not typed by the user] Run all the tests", "  then stop"]
+  func sighting(_ transcript: [String], _ shown: [String], earlier: Int = 0) -> PromptSighting {
+    let lines = transcript + [rule] + shown + [rule]
+    return sightPrompt(
+      rawText: lines.joined(separator: "\n"),
+      box: box(lines, line: transcript.count + 1 + shown.count, column: shown.last!.utf16.count),
+      message: message, earlierCopies: earlier)
+  }
+  check(sighting(sent + ["", "⏺ Working"], ["❯ "]) == .submitted(.started), "a rendered copy in the transcript has started")
+  let queued = sent + ["  ⎿  Queued · ctrl+enter to send now", "", "✽ Working"]
+  check(sighting(queued, ["❯ "]) == .submitted(.queued), "the queue mark is recognised")
+  check(sighting(sent + ["", "⏺ Done", ""], ["❯ "], earlier: 1) == .unclear, "an identical earlier prompt is not this one")
+  check(sighting(sent + ["", "⏺ Done", ""] + queued, ["❯ "], earlier: 1) == .submitted(.queued), "the newest copy decides")
+  check(sighting(["⏺ ready"], ["❯ [Automated message from build agent via iterm-ax, not typed by", "  the user] Run **all** the tests", "  then stop"]) == .inBox, "wrapped text still in the box")
+  check(sighting(["⏺ ready"], ["❯ "]) == .unclear, "a missing message is not reported as delivered")
+  check(sighting(sent, ["❯ the user types"]) == .unclear, "new typing in the box settles nothing")
+  check(sightPrompt(rawText: "", box: nil, message: message, earlierCopies: 0) == .unclear, "no box settles nothing")
+
+  check(labelledPrompt("/clear", from: defaultPromptSender).hasPrefix("[Automated message from another agent"), "text is never run as an agent command")
+  check(try validatePromptText("  keep me \n") == "keep me", "surrounding whitespace removed")
+  for bad in ["", " \n ", "a\tb", "bell\u{7}"] {
+    do { _ = try validatePromptText(bad); fatalError("prompt text accepted") }
+    catch { check(error is Failure, "unusable prompt text rejected") }
+  }
+  for bad in ["", " padded", "a]b", "two\nlines", String(repeating: "x", count: 61)] {
+    do { _ = try validatePromptSender(bad); fatalError("sender accepted") }
+    catch { check(error is Failure, "a sender cannot break out of its label") }
+  }
+  let command = try parseNativeArguments(["prompt", "--text=hello"])
+  check(command.submit && command.promptSender == defaultPromptSender, "prompt submits under a default sender")
+  for bad in [["prompt"], ["prompt", "--text=a", "--submit"], ["prompt", "--text=a", "--allow-clipboard"], ["send", "--text=a", "--from=x"]] {
+    do { _ = try parseNativeArguments(bad); fatalError("invalid prompt arguments accepted") }
+    catch { check(error is Failure, "invalid prompt arguments rejected") }
+  }
+}
+
+// 11. Wrapper-to-native CLI seam check
 let seamCases: [[String]] = __SEAM_LISTS__
 for list in seamCases {
   _ = try parseNativeArguments(list)
@@ -405,7 +477,10 @@ for list in seamCases {
 }
 
 print("Passed \(count) native iTerm AX guard checks")
-`.replace('__SEAM_LISTS__', swiftLists);
+`
+  // Bun can turn a raw non-ASCII character into \uXXXX, which Swift spells \u{XXXX}.
+  .replace(/\\u([0-9A-Fa-f]{4})/g, '\\u{$1}')
+  .replace('__SEAM_LISTS__', swiftLists);
 
 test('native Swift guard harness and wrapper-to-native seam checks pass', async () => {
   const workDir = await mkdtemp(path.join(tmpdir(), 'iterm-native-guards-'));
@@ -419,7 +494,7 @@ test('native Swift guard harness and wrapper-to-native seam checks pass', async 
     const stdout = await run([binary], 30000);
     expect(stdout.trim()).toMatch(/^Passed \d+ native iTerm AX guard checks$/);
     const passed = Number(stdout.match(/Passed (\d+)/)[1]);
-    expect(passed).toBeGreaterThanOrEqual(200);
+    expect(passed).toBeGreaterThanOrEqual(250);
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }

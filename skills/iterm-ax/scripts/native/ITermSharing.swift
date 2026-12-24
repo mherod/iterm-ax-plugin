@@ -54,7 +54,8 @@ struct UserInterrupted: GuidedError {
 
 let navigationOperations = Set(["switch-window", "switch-tab", "focus-pane"])
 let layoutOperations = Set(["new-tab", "split"])
-let keyboardOperations = navigationOperations.union(layoutOperations).union(["send", "send-key"])
+let keyboardOperations = navigationOperations.union(layoutOperations)
+  .union(["send", "send-key", "prompt"])
 
 enum FocusDecision: Equatable {
   // The user's keyboard is not affected.

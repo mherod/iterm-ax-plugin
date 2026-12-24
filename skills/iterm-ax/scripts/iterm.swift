@@ -260,10 +260,12 @@ struct NativeCommand {
   let submit: Bool
   let allowClipboard: Bool
   var tabMatch: String? = nil
+  // Set for prompt only.
+  var promptSender: String? = nil
 }
 
 let nativeBareOperations = Set([
-  "permissions", "inspect", "windows", "tabs", "panes", "read", "send", "new-tab",
+  "permissions", "inspect", "windows", "tabs", "panes", "read", "send", "prompt", "new-tab",
 ])
 let nativeTargetOperations = Set([
   "switch-window", "switch-tab", "focus-pane", "search", "scroll", "send-key", "split",
@@ -319,6 +321,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   var submit = false
   var allowClipboard = false
   var tabMatch: String?
+  var sender: String?
   var seen = Set<String>()
 
   for flag in flags {
@@ -343,6 +346,8 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
     } else if flag.hasPrefix("--match=") {
       tabMatch = String(flag.dropFirst("--match=".count))
       try require(!tabMatch!.isEmpty, "--match cannot be empty")
+    } else if flag.hasPrefix("--from=") {
+      sender = try validatePromptSender(String(flag.dropFirst("--from=".count)))
     } else if flag == "--visible" {
       visible = true
     } else if flag.hasPrefix("--tail=") {
@@ -404,6 +409,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
       "Unsupported flag for inspect")
   }
   try require(tabMatch == nil || op == "tabs", "--match requires tabs")
+  try require(sender == nil || op == "prompt", "--from requires prompt")
   if op == "windows" || op == "switch-window" {
     try require(
       windowRef == nil && tabRef == nil && paneRef == nil,
@@ -451,10 +457,16 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   if op == "send" {
     try require(text != nil, "send requires --text=TEXT")
     _ = try validateSendText(text!)
+  } else if op == "prompt" {
+    try require(text != nil, "prompt requires --text=TEXT")
+    text = try validatePromptText(text!)
+    try require(
+      !submit && !allowClipboard,
+      "prompt always types and submits; omit --submit and --allow-clipboard")
   } else {
     try require(
       text == nil && !submit && !allowClipboard,
-      "--text, --submit and --allow-clipboard require send")
+      "--text requires send or prompt; --submit and --allow-clipboard require send")
   }
   if op == "send-key" {
     _ = try resolveTerminalKey(target ?? "")
@@ -478,8 +490,9 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
     interaction: interaction, operation: op, target: target, windowRef: windowRef, tabRef: tabRef,
     paneRef: paneRef, uiOptions: uiOptions, requestPermissions: false, sliceMode: sliceMode,
     allPanes: allPanes, ignoreCase: ignoreCase, contextLines: contextLines,
-    searchLimit: searchLimit, pages: pages, text: text, submit: submit,
-    allowClipboard: allowClipboard, tabMatch: tabMatch)
+    searchLimit: searchLimit, pages: pages, text: text, submit: submit || op == "prompt",
+    allowClipboard: allowClipboard, tabMatch: tabMatch,
+    promptSender: op == "prompt" ? sender ?? defaultPromptSender : nil)
 }
 
 // MARK: - Live execution helpers
@@ -1286,8 +1299,8 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
     return 0
   }
 
-  // send and send-key
-  if command.operation == "send" || command.operation == "send-key" {
+  // send, send-key and prompt
+  if ["send", "send-key", "prompt"].contains(command.operation) {
     let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
     try requireNoModal(window.element)
     try claimFocus(command, app: app, running: running, pid: pid, window: window)
@@ -1339,8 +1352,18 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       try verifyPaneFocus()
     }
 
+    let prompt = command.promptSender.map { labelledPrompt(command.text!, from: $0) }
+    var promptDelivery: PromptDelivery?
+
     do {
-      if command.operation == "send-key" {
+      if let prompt {
+        promptDelivery = try deliverPrompt(
+          prompt, pane: targetPane, pid: pid, verifyBefore: verifyTargetStillPinned,
+          verifyEach: verifyPaneFocus
+        ) {
+          inputMayHaveBeenSent = true
+        }
+      } else if command.operation == "send-key" {
         let spec = try resolveTerminalKey(command.target!)
         try postTerminalKey(spec, pid: pid, verifyBefore: verifyTargetStillPinned) {
           inputMayHaveBeenSent = true
@@ -1384,10 +1407,10 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
             ? "Read the target pane before retrying; input may already have reached the terminal."
             : "Nothing was sent. Inspect the target pane before retrying."),
       ]
-      if let text = command.text, !command.allowClipboard {
-        stopped["typed"] = [
-          "characters": typedCharacterCount, "of": try validateSendText(text).unicodeScalars.count,
-        ]
+      if let text = prompt ?? command.text, !command.allowClipboard {
+        // prompt ends its message with one extra space, which is not part of the text.
+        let length = try prompt == nil ? validateSendText(text).unicodeScalars.count : text.unicodeScalars.count
+        stopped["typed"] = ["characters": min(typedCharacterCount, length), "of": length]
       }
       if let restoration = clipboardRestoration { stopped["clipboardRestoration"] = restoration }
       try emit(stopped)
@@ -1429,6 +1452,15 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       ],
     ]
     if let requested = command.target { payload["requested"] = requested }
+    if let prompt, let promptDelivery {
+      payload["prompt"] = [
+        "from": command.promptSender!,
+        "message": prompt,
+        "outcome": promptDelivery.outcome.rawValue,
+        "boxBefore": promptDelivery.boxBefore,
+        "boxAfter": promptDelivery.boxAfter as Any? ?? NSNull(),
+      ]
+    }
     if let restoration = clipboardRestoration { payload["clipboardRestoration"] = restoration }
     try emit(payload)
     return 0
@@ -1467,7 +1499,9 @@ do {
     "error": String(describing: error),
     "next": "Inspect iTerm2 state with inspect or inspect --ui before retrying; no input is replayed automatically.",
   ]
-  if op == "send" || op == "send-key" { receipt["inputMayHaveBeenSent"] = inputMayHaveBeenSent }
+  if ["send", "send-key", "prompt"].contains(op) {
+    receipt["inputMayHaveBeenSent"] = inputMayHaveBeenSent
+  }
   if let guided = error as? GuidedError {
     receipt["next"] = guided.next
   } else if let observation = afterErrorObservation() {

@@ -55,6 +55,12 @@ describe('parseCLI', () => {
       args: ['send-key', 'ctrl-c'],
       paneRef: 'p1',
     });
+    expect(parseCLI(['prompt', '--text=run the tests', '--from=build agent', '--pane=p1'])).toMatchObject({
+      args: ['prompt'],
+      text: 'run the tests',
+      from: 'build agent',
+      paneRef: 'p1',
+    });
     expect(parseCLI(['split', 'vertical', '--window=w1'])).toMatchObject({
       args: ['split', 'vertical'],
       windowRef: 'w1',
@@ -74,6 +80,15 @@ describe('parseCLI', () => {
     [['split', 'diagonal'], 'split requires horizontal or vertical'],
     [['send'], 'send requires --text=TEXT'],
     [['send', '--text=bad\u0007bell'], 'control characters'],
+    [['read', '--text=hi'], '--text requires send or prompt'],
+    [['prompt'], 'prompt requires --text=TEXT'],
+    [['prompt', '--text= \n '], 'text other than whitespace'],
+    [['prompt', '--text=a\tb'], 'cannot contain tabs'],
+    [['prompt', '--text=hi', '--submit'], 'prompt always types and submits'],
+    [['prompt', '--text=hi', '--allow-clipboard'], 'prompt always types and submits'],
+    [['prompt', '--text=hi', '--from='], '--from'],
+    [['prompt', '--text=hi', '--from=a] b'], '--from accepts at most 60 characters without brackets'],
+    [['send', '--text=hi', '--from=build agent'], '--from requires prompt'],
     [['send-key', 'cmd-q'], 'Unsupported key'],
     [['focus-pane', 'pane1'], 'Pane reference'],
     [['tabs', '--tab=t1'], 'tabs does not accept --tab'],

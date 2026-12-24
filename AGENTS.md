@@ -39,6 +39,16 @@ The user is often typing in iTerm2 while a command runs, so taking focus redirec
 - **DO** give refusals a `GuidedError` with the exact next step.
 - **DON'T** add an operation without placing it in `navigationOperations`, `layoutOperations`, `keyboardOperations` or none of them on purpose, with a `focusDecision` guard test.
 
+### Prompting an agent
+
+`scripts/native/ITermPrompt.swift` recognises the Claude Code prompt box: a rule, a `❯` line, indented continuation lines and another rule, with the terminal cursor inside.
+
+- **DON'T** treat `❯` as proof of a prompt box. Questions and permission requests mark the selected answer with it and also hold the cursor, so Return there answers for the user. Refuse whenever the shape does not match exactly.
+- **DON'T** tell a hint from a draft by its words. The text looks the same through accessibility; only the cursor position (`AXSelectedTextRange`) differs.
+- **DON'T** compare the transcript with the message exactly. It is rendered as Markdown, so `submittedCopies` compares letters and digits.
+- **DO** use ctrl-j (`promptNewline`) for a new line. Return submits.
+- **DO** support another agent by adding its observed prompt box beside this one, with guard tests for its questions as well as its empty, hint and draft states.
+
 ### Accessibility read cost
 
 Round trips to iTerm2 dominate wall time; JS parsing and formatting stays fast. Measure with `ITERM_AX_PROFILE=1 bun scripts/iterm.mjs COMMAND`, which prints one `ax-profile` line (counts and milliseconds only) to stderr.
@@ -51,7 +61,7 @@ Round trips to iTerm2 dominate wall time; JS parsing and formatting stays fast. 
 ### Before committing
 
 - **DO** build after every Swift edit: `bun scripts/iterm.mjs permissions` compiles the helper, and `bun test skills/iterm-ax/scripts/iterm-native.test.mjs` compiles and runs the native guard bundle.
-- **DON'T** run mutating commands (`send`, `send-key`, `new-tab`, `split`, `switch-tab`) against the user's live terminal sessions as a routine check. When live proof is needed, open a scratch window, target it by `w:<windowId>`, and close it afterwards.
+- **DON'T** run mutating commands (`send`, `send-key`, `prompt`, `new-tab`, `split`, `switch-tab`) against the user's live terminal sessions as a routine check. When live proof is needed, open a scratch window, target it by `w:<windowId>`, and close it afterwards.
 
 ## Public copy
 
@@ -60,4 +70,4 @@ Applies to the GitHub repo description, README intro, plugin manifest descriptio
 - **DO** lead with the main selling point: the plugin drives the iTerm2 app you already have open through the macOS accessibility API, so there is no Python API server, no AppleScript automation setup and no tmux wrapper.
 - **DO** keep the tone plain and factual, with at most one emoji.
 - **DON'T** use dashes as punctuation (em dash `—`, en dash `–` or a spaced hyphen). Split the sentence or use a comma instead.
-- **DON'T** imply the plugin acts on its own. It sends text, sends named keys, opens tabs or splits panes only when asked, and never closes tabs, panes or windows or changes iTerm2 settings.
+- **DON'T** imply the plugin acts on its own. It sends text, sends named keys, prompts other agents, opens tabs or splits panes only when asked, and never closes tabs, panes or windows or changes iTerm2 settings.

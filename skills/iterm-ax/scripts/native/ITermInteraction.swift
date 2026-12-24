@@ -6,7 +6,7 @@ enum InteractionMode: String { case background, foreground }
 
 let foregroundCapableOperations = Set([
   "switch-window", "switch-tab", "focus-pane", "panes", "read", "search", "scroll", "send",
-  "send-key", "new-tab", "split",
+  "send-key", "prompt", "new-tab", "split",
 ])
 
 func interactionArguments(_ input: [String]) throws -> (InteractionMode, [String]) {
@@ -484,8 +484,8 @@ func unicodeChunkEnd(_ units: [UniChar], from offset: Int, size: Int = 16) -> In
 // verifyEach runs before every chunk and key, so typing stops as soon as the target
 // pane loses focus instead of continuing into another pane.
 func postUnicodeString(
-  _ text: String, pid: pid_t, verifyBefore: () throws -> Void,
-  verifyEach: () throws -> Void,
+  _ text: String, pid: pid_t, newline: KeySpec = namedTerminalKeys["enter"]!,
+  verifyBefore: () throws -> Void, verifyEach: () throws -> Void,
   markSent: () -> Void
 ) throws {
   try sampleDesktop("before-text-input")
@@ -537,7 +537,7 @@ func postUnicodeString(
     if scalar.value == 10 {
       try flushBuffer()
       try postTerminalKey(
-        namedTerminalKeys["enter"]!, pid: pid, verifyBefore: verifyEach, markSent: markSent)
+        newline, pid: pid, verifyBefore: verifyEach, markSent: markSent)
       typedCharacterCount += 1
     } else if scalar.value == 9 {
       try flushBuffer()

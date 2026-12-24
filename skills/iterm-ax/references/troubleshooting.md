@@ -5,7 +5,7 @@ Symptom-by-symptom recovery for the `iterm-ax` helper. Inspect live iTerm2 state
 | Symptom | Remedy and continuation |
 |---|---|
 | `permission-required` (exit 3) | The result describes the current execution context. Verify the approved host execution context with read-only `permissions` through the runner's normal approval mechanism first. Stop if denied. Only if access remains missing in that approved context, run `permissions --request` to open **System Settings → Privacy & Security → Accessibility**, grant access to the host app macOS names, then rerun `permissions`. |
-| `inspection-only` (exit 0) | AX reads succeed, so `inspect`, `windows`, `tabs`, `panes`, `read` and `search` work, but `CGPreflightPostEventAccess()` is false so `send` and `send-key` are blocked. Check input/Accessibility access for the host app in System Settings, then rerun `permissions`. |
+| `inspection-only` (exit 0) | AX reads succeed, so `inspect`, `windows`, `tabs`, `panes`, `read` and `search` work, but `CGPreflightPostEventAccess()` is false so `send`, `send-key` and `prompt` are blocked. Check input/Accessibility access for the host app in System Settings, then rerun `permissions`. |
 | `unavailable` (exit 1) — `not-running` or `ambiguous` | Open iTerm2 (or leave a single iTerm2 app instance running), then rerun `permissions`. |
 | `Window ... matched N iTerm2 windows` or `Tab title ... matched N tabs` | Titles are duplicated. Run `windows` or `tabs` and pass the unambiguous `w:<windowId>`, `wN` or `tN` reference instead of the title. |
 | `Window ... is minimized` | Unminimize the window in macOS before running `switch-window`, `focus-pane`, `send` or `split`. |
@@ -21,6 +21,11 @@ Symptom-by-symptom recovery for the `iterm-ax` helper. Inspect live iTerm2 state
 | `N tabs match ...` on `switch-tab` | Rerun with one of the listed references, such as `switch-tab t2 --window=w:1001`. |
 | `... has no scrollback` or `no-progress` on `scroll` | The pane currently has no scrollback beyond the visible viewport. Use `read --visible` or `read --tail=80`. |
 | `send` or `send-key` stopped with `inputMayHaveBeenSent: true` | Do not replay blindly. Run `read --pane=pN --tail=40` first to inspect whether the command or key already reached the terminal. |
+| `... shows no agent prompt box with the cursor in it` | Nothing was typed. Read the pane. If the agent is asking a question, tell the user and leave the answer to them. For a shell or an agent other than Claude Code, use `send`. |
+| `The prompt box already holds text` | It may be the user's draft, so it was left alone. Ask them to send or clear it, then rerun. |
+| `The prompt box does not show exactly the message` | Return was not pressed and the text is still in the box. Read the pane and let the user decide whether to submit or clear it. |
+| `Return was pressed, but the message is still in the prompt box` | The agent may have used Return for something else. Read the pane, then press Return with `send-key enter` if the message is intact. Do not type it again. |
+| `prompt` reported `unconfirmed` | The message was submitted. Read the pane to see what the agent did with it. Do not send it again. |
 | `Timed out waiting for the iTerm2 activity lock` | Another helper process holds `~/.cache/iterm-ax/active.lock`. Wait for it to finish, increase `--lock-timeout=0..120`, or verify the owner PID independently before manually intervening. Never auto-delete locks. |
 | `Build step timed out` (exit 124) or `Build step exited N` | Cold `swiftc` compilation has a 180-second budget and ad-hoc `codesign` has a 10-second budget. Check Xcode Command Line Tools (`xcode-select -p`) and machine load, then rerun `permissions`. |
 | Unexpected UI layout or missing panes | Run `inspect --ui --limit=80 --depth=20 --format=json` (terminal buffers stay omitted) to inspect iTerm2's current AX hierarchy. |

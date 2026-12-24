@@ -8,6 +8,7 @@ export const foregroundCommands = new Set([
   'scroll',
   'send',
   'send-key',
+  'prompt',
   'new-tab',
   'split',
 ]);
@@ -45,6 +46,7 @@ export function nativeCommandArgs({
   searchLimit,
   pages,
   text,
+  from,
   submit,
   allowClipboard,
 }) {
@@ -66,6 +68,7 @@ export function nativeCommandArgs({
   if (searchLimit !== undefined) nativeArgs.push(`--limit=${searchLimit}`);
   if (pages !== undefined) nativeArgs.push(`--pages=${pages}`);
   if (text !== undefined) nativeArgs.push(`--text=${text}`);
+  if (from !== undefined) nativeArgs.push(`--from=${from}`);
   if (submit) nativeArgs.push('--submit');
   if (allowClipboard) nativeArgs.push('--allow-clipboard');
   return nativeInteractionArgs(nativeArgs, interaction);
