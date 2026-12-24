@@ -19,12 +19,12 @@ All commands start in `--interaction=background`. Navigation, `panes`, reading, 
 
 iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane for the helper also redirects the user's own typing. There is no accessibility route that types into a pane without focusing it.
 
-| Situation | Background (default) | `--interaction=foreground` |
-|---|---|---|
-| Another app is in front | Works behind it. The user's keyboard is not affected. | Waits for a pause, brings iTerm2 forward, returns to the previous app. |
-| iTerm2 is in front and the command would change the user's window, tab or pane | Refused before anything changes. | Waits for a pause, borrows focus, hands it back. |
-| iTerm2 is in front and the target is already focused | Waits for a pause, then types. | Same. |
-| `switch-window`, `switch-tab`, `focus-pane` | Waits for a pause, then moves the user there. | Same, and brings iTerm2 forward. |
+| Situation                                                                      | Background (default)                                  | `--interaction=foreground`                                             |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------- |
+| Another app is in front                                                        | Works behind it. The user's keyboard is not affected. | Waits for a pause, brings iTerm2 forward, returns to the previous app. |
+| iTerm2 is in front and the command would change the user's window, tab or pane | Refused before anything changes.                      | Waits for a pause, borrows focus, hands it back.                       |
+| iTerm2 is in front and the target is already focused                           | Waits for a pause, then types.                        | Same.                                                                  |
+| `switch-window`, `switch-tab`, `focus-pane`                                    | Waits for a pause, then moves the user there.         | Same, and brings iTerm2 forward.                                       |
 
 - A pause means 0.8 seconds without a physical key press or click. After 10 seconds of activity the command stops having done nothing. Keystrokes the helper posts are not counted.
 - If the user types or clicks while focus is borrowed, the command stops at once. `send` reports how much was typed (`typed.characters` of `typed.of`).
@@ -72,13 +72,13 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
 
 `wait (--pane=pN|p:ID | --tab=REF | --window=REF) [--timeout=1..3600]` returns when the pane needs attention. It looks twice a second, reads through AppleScript, and never switches tabs, takes focus or brings iTerm2 forward.
 
-| Outcome | Meaning | Exit code |
-|---|---|---|
-| `finished` | A shell is at its prompt with nothing running | 0 |
-| `idle` | Claude Code has stopped working and its prompt box is open | 0 |
-| `question` | Claude Code is asking a question or for permission. Leave the answer to the user | 4 |
-| `closed` | The pane was closed | 4 |
-| `timed-out` | It was still busy after `--timeout` seconds (60 by default) | 4 |
+| Outcome     | Meaning                                                                          | Exit code |
+| ----------- | -------------------------------------------------------------------------------- | --------- |
+| `finished`  | A shell is at its prompt with nothing running                                    | 0         |
+| `idle`      | Claude Code has stopped working and its prompt box is open                       | 0         |
+| `question`  | Claude Code is asking a question or for permission. Leave the answer to the user | 4         |
+| `closed`    | The pane was closed                                                              | 4         |
+| `timed-out` | It was still busy after `--timeout` seconds (60 by default)                      | 4         |
 
 - A target is required, because the pane in use may be your own. `--window` alone means the tab that window is showing. A tab with several split panes needs `--pane=p:<id>`.
 - The pane is always reported as `p:<id>`, and is followed by that id if its tab is moved or renumbered.
@@ -121,11 +121,12 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
   - Sends one Return key only when `--submit` is explicitly passed.
 - `send-key KEY [--window=REF] [--tab=REF] [--pane=pN|p:ID]`:
   - Sends one key from the strict allowlist: `enter`, `tab`, `escape`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `page-up`, `page-down`, `ctrl-c`, `ctrl-d`, `ctrl-z`, `ctrl-l`, `ctrl-a`, `ctrl-e`, `ctrl-u`, `ctrl-k`, `ctrl-w`, `ctrl-r`.
-- `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN|p:ID]`: gives a message to a coding agent running in the pane.
+- `prompt --text=TEXT [--from=NAME|--no-label] [--window=REF] [--tab=REF] [--pane=pN|p:ID]`: gives a message to a coding agent running in the pane.
   - Types only when the pane shows a Claude Code prompt box (a `❯` line between two rules) that holds the cursor and no draft. A question, a permission request, a shell or another agent stops it with nothing typed.
   - In a pane that is not showing, the box must be the last thing on screen. One character is typed and seen in the box before the rest.
   - Hints such as `Try "..."` look like typed text but leave the cursor in front of them. If the text turns out to be a draft, the one character typed is removed, wherever the cursor was, and the command stops. It also stops if the box ignores the character, as in vim's normal mode.
   - Sends `[Automated message from NAME via iterm-ax, not typed by the user] TEXT`. `NAME` defaults to `another agent` and takes up to 60 characters without brackets. The label also stops text such as `/clear` or `!ls` from running as a command. When the user asks for one of those, use `send` without `--submit`, read the prompt box, then `send-key enter`.
+  - `--no-label` sends TEXT alone, for a tool whose owner has chosen that its messages arrive without the label. It cannot be combined with `--from`. Because nothing then stops TEXT from running as a command, it is refused if it starts with `/`, `!`, `#`, `&`, `?`, `@`, `:` or `\`, or is only `exit` or `quit`. In a tab that is showing, it stops at any text in the box, hints included.
   - Accepts 1–4000 characters. Newlines stay inside the message. Tabs are rejected, because agents treat them as a command.
   - Presses Return once, after the prompt box shows the whole message and nothing else. It never presses it again.
   - Watches the pane for up to 3 seconds and reports `prompt.outcome`: `started`, `queued` (the agent is busy and reads it later) or `unconfirmed` (submitted, but the screen does not show what became of it). `started` means the agent took the message, not that it finished: use `wait`, then `read` for the reply.

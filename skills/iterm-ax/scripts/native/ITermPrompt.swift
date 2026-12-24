@@ -88,7 +88,8 @@ func validatePromptSender(_ raw: String) throws -> String {
 func validatePromptText(_ raw: String) throws -> String {
   let text = try validateSendText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
   try require(!text.isEmpty, "prompt requires text other than whitespace")
-  try require(!text.contains("\t"), "prompt text cannot contain tabs, which agents treat as a command")
+  try require(
+    !text.contains("\t"), "prompt text cannot contain tabs, which agents treat as a command")
   return text
 }
 
@@ -96,6 +97,19 @@ func validatePromptText(_ raw: String) throws -> String {
 // label also keeps text such as /clear or !command from being run as one.
 func labelledPrompt(_ text: String, from sender: String) -> String {
   "[Automated message from \(sender) via iterm-ax, not typed by the user] \(text)"
+}
+
+// Without a label, text can be the first thing in the box, where these characters start a
+// command, a shell line or a file search and these words close the agent.
+let agentCommandStarts = Set<Character>(["/", "!", "#", "&", "?", "@", ":", "\\"])
+let agentCommandWords = Set(["exit", "quit"])
+
+func validateUnlabelledPrompt(_ text: String) throws {
+  try require(
+    !(text.first.map(agentCommandStarts.contains) ?? true)
+      && !agentCommandWords.contains(text.lowercased()),
+    "--no-label text cannot start with / ! # & ? @ : or \\, or be only exit or quit, because the agent would run it as a command"
+  )
 }
 
 // MARK: - Reading the prompt box
@@ -210,7 +224,8 @@ struct SubmittedCopies: Equatable {
 // It renders Markdown, so only letters and digits can be relied on to match.
 func submittedCopies(rawText: String, box: PromptBox, message: String) -> SubmittedCopies {
   func words(_ value: String) -> String {
-    String(String.UnicodeScalarView(value.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
+    String(
+      String.UnicodeScalarView(value.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
   }
   func continues(_ line: String) -> Bool { line.hasPrefix("  ") || agentText(line).isEmpty }
   let expected = words(message)
@@ -265,6 +280,10 @@ struct PromptPane {
   let submit: () throws -> Void
 }
 
+// Typed to find out whether text in the box is a hint. In vim's normal mode this waits for
+// another key, where a letter could delete a draft.
+let promptProbe = "["
+
 func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDelivery {
   var seen: (rawText: String, box: PromptBox?) = ("", nil)
   func shows(_ expected: String, within timeout: TimeInterval) -> Bool {
@@ -279,7 +298,9 @@ func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDeliv
     seen = pane.read()
     return seen.box != nil
   }
-  guard let before = seen.box else { throw NoPromptBox(pane: pane.ref, seesCursor: pane.seesCursor) }
+  guard let before = seen.box else {
+    throw NoPromptBox(pane: pane.ref, seesCursor: pane.seesCursor)
+  }
   let draft = agentText(before.text)
   if !pane.seesCursor, !pane.hidden, !draft.isEmpty { throw NeedsShowing(block: .textInBox) }
   if before.holdsDraft { throw DraftInPromptBox() }
@@ -291,9 +312,13 @@ func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDeliv
   if before.mayBeHint || !pane.seesCursor {
     // A hint disappears at the first character. A draft takes it in, so take it back out.
     // Without the cursor, this also proves that the box is what receives the input.
-    let first = String(remaining.removeFirst())
-    if draft == first { throw DraftInPromptBox() }
-    try pane.type(first)
+    let first = String(remaining.first!)
+    // The test character can be swapped for the message only where the user cannot be typing.
+    let typed = pane.hidden ? promptProbe : first
+    if !draft.isEmpty, typed != promptProbe { throw DraftInPromptBox() }
+    let expected = agentText(typed)
+    if draft == expected { throw DraftInPromptBox() }
+    try pane.type(typed)
     var shown: String?
     var changed: Date?
     _ = waitUntil(1 + pane.lag) {
@@ -301,22 +326,33 @@ func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDeliv
       let now = seen.box.map { agentText($0.text) }
       if now != shown { changed = nil }
       shown = now
-      if now == first { return true }
+      if now == expected { return true }
       // Other new text means a draft, once it is not a screen caught halfway through drawing.
       guard now != nil, now != draft else { return false }
       if changed == nil { changed = Date() }
       return Date().timeIntervalSince(changed!) >= 0.3
     }
-    if shown != first {
+    if shown != expected {
       // While the tab is showing, anything unexpected may be the user's typing, which a
       // backspace would damage. While it is hidden, a backspace undoes exactly one character
       // even if it was typed out of sight or taken as a command.
-      guard pane.hidden || shown == first + draft else { throw PromptNotShown() }
+      guard pane.hidden || shown == expected + draft else { throw PromptNotShown() }
       try pane.backspace()
       guard shows(draft, within: 1) else { throw PromptNotShown() }
       typedCharacterCount = 0
       if shown == draft { throw PromptBoxNotTyping() }
       throw DraftInPromptBox(tested: true)
+    }
+    if typed == first {
+      remaining.removeFirst()
+    } else {
+      try pane.backspace()
+      let cleared = waitUntil(1 + pane.lag) {
+        seen = pane.read()
+        return seen.box.map { agentText($0.text) != expected } ?? false
+      }
+      guard cleared else { throw PromptNotShown() }
+      typedCharacterCount = 0
     }
   }
   try pane.type(String(remaining))

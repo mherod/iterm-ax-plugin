@@ -1,91 +1,125 @@
-import { expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   ITERM_NATIVE_BUNDLE,
   captureNativeBundle,
   nativeGuardBundle,
   writeNativeSnapshot,
   nativeCompileCommand,
-} from './iterm-native-build.mjs';
-import { parseCLI } from './iterm-format.mjs';
-import { nativeCommandArgs } from './iterm-interaction.mjs';
+} from "./iterm-native-build.mjs";
+import { parseCLI } from "./iterm-format.mjs";
+import { nativeCommandArgs } from "./iterm-interaction.mjs";
 
 // Wrapper-to-native seam: every supported CLI invocation must parse in parseCLI,
 // emit native arguments via nativeCommandArgs, and parse cleanly in Swift's
 // parseNativeArguments.
 const SEAM_CASES = [
-  ['permissions'],
-  ['permissions', '--request'],
-  ['inspect'],
-  ['inspect', '--window=w:1001'],
-  ['inspect', '--ui', '--filter=AXTabGroup', '--limit=40', '--depth=12'],
-  ['windows'],
-  ['tabs'],
-  ['tabs', '--window=w1'],
-  ['tabs', '--match=dev server'],
-  ['--interaction=foreground', 'panes', '--tab=t2'],
-  ['switch-tab', 'dev server'],
-  ['panes'],
-  ['panes', '--window=w:1001', '--tab=t2'],
-  ['switch-window', 'w:1001'],
-  ['--interaction=foreground', 'switch-window', 'w1'],
-  ['switch-tab', 't2', '--window=w:1001'],
-  ['focus-pane', 'p2', '--window=w:1001', '--tab=t1'],
-  ['read'],
-  ['read', '--visible', '--pane=p2'],
-  ['read', '--tail=120', '--window=w1', '--tab=t1', '--pane=p1'],
-  ['read', '--from-line=10', '--to-line=80'],
-  ['search', 'TypeError'],
-  ['search', 'TypeError', '--all-panes', '--ignore-case', '--context=2', '--limit=25'],
-  ['search', '--', '--interaction=foreground'],
-  ['scroll', 'up', '--pages=3', '--pane=p1'],
-  ['scroll', 'down', '--pages=1'],
-  ['scroll', 'top'],
-  ['scroll', 'bottom'],
-  ['send', '--text=git status'],
-  ['send', '--text=git status', '--submit', '--pane=p1'],
-  ['send', '--text=multi\nline', '--allow-clipboard', '--interaction=foreground'],
-  ['send-key', 'ctrl-c'],
-  ['send-key', 'enter', '--window=w:1001', '--tab=t2', '--pane=p1'],
-  ['prompt', '--text=run the tests'],
-  ['prompt', '--text=/clear\nline two', '--from=build agent', '--window=w:1001', '--tab=t2', '--pane=p1'],
-  ['--interaction=foreground', 'prompt', '--text=--from=x'],
-  ['read', '--pane=p:PANE-0001', '--tail=5'],
-  ['read', '--window=w:1001', '--tab=t2', '--pane=p:PANE-0001', '--from-line=1'],
-  ['search', 'TypeError', '--pane=p:PANE-0001'],
-  ['send', '--text=git status', '--submit', '--pane=p:PANE-0001'],
-  ['send-key', 'ctrl-c', '--pane=p:PANE-0001'],
-  ['prompt', '--text=run the tests', '--pane=p:PANE-0001'],
-  ['wait', '--window=w:1001'],
-  ['wait', '--tab=t2', '--pane=p1', '--timeout=3600'],
-  ['wait', '--pane=p:PANE-0001', '--timeout=1'],
-  ['new-window'],
-  ['--interaction=foreground', 'new-window'],
-  ['new-tab'],
-  ['new-tab', '--window=w1'],
-  ['split', 'horizontal'],
-  ['split', 'vertical', '--window=w:1001', '--tab=t1', '--pane=p1'],
+  ["permissions"],
+  ["permissions", "--request"],
+  ["inspect"],
+  ["inspect", "--window=w:1001"],
+  ["inspect", "--ui", "--filter=AXTabGroup", "--limit=40", "--depth=12"],
+  ["windows"],
+  ["tabs"],
+  ["tabs", "--window=w1"],
+  ["tabs", "--match=dev server"],
+  ["--interaction=foreground", "panes", "--tab=t2"],
+  ["switch-tab", "dev server"],
+  ["panes"],
+  ["panes", "--window=w:1001", "--tab=t2"],
+  ["switch-window", "w:1001"],
+  ["--interaction=foreground", "switch-window", "w1"],
+  ["switch-tab", "t2", "--window=w:1001"],
+  ["focus-pane", "p2", "--window=w:1001", "--tab=t1"],
+  ["read"],
+  ["read", "--visible", "--pane=p2"],
+  ["read", "--tail=120", "--window=w1", "--tab=t1", "--pane=p1"],
+  ["read", "--from-line=10", "--to-line=80"],
+  ["search", "TypeError"],
+  [
+    "search",
+    "TypeError",
+    "--all-panes",
+    "--ignore-case",
+    "--context=2",
+    "--limit=25",
+  ],
+  ["search", "--", "--interaction=foreground"],
+  ["scroll", "up", "--pages=3", "--pane=p1"],
+  ["scroll", "down", "--pages=1"],
+  ["scroll", "top"],
+  ["scroll", "bottom"],
+  ["send", "--text=git status"],
+  ["send", "--text=git status", "--submit", "--pane=p1"],
+  [
+    "send",
+    "--text=multi\nline",
+    "--allow-clipboard",
+    "--interaction=foreground",
+  ],
+  ["send-key", "ctrl-c"],
+  ["send-key", "enter", "--window=w:1001", "--tab=t2", "--pane=p1"],
+  ["prompt", "--text=run the tests"],
+  [
+    "prompt",
+    "--text=/clear\nline two",
+    "--from=build agent",
+    "--window=w:1001",
+    "--tab=t2",
+    "--pane=p1",
+  ],
+  ["--interaction=foreground", "prompt", "--text=--from=x"],
+  ["prompt", "--text=Run the tests", "--no-label", "--pane=p:PANE-0001"],
+  ["read", "--pane=p:PANE-0001", "--tail=5"],
+  [
+    "read",
+    "--window=w:1001",
+    "--tab=t2",
+    "--pane=p:PANE-0001",
+    "--from-line=1",
+  ],
+  ["search", "TypeError", "--pane=p:PANE-0001"],
+  ["send", "--text=git status", "--submit", "--pane=p:PANE-0001"],
+  ["send-key", "ctrl-c", "--pane=p:PANE-0001"],
+  ["prompt", "--text=run the tests", "--pane=p:PANE-0001"],
+  ["wait", "--window=w:1001"],
+  ["wait", "--tab=t2", "--pane=p1", "--timeout=3600"],
+  ["wait", "--pane=p:PANE-0001", "--timeout=1"],
+  ["new-window"],
+  ["--interaction=foreground", "new-window"],
+  ["new-tab"],
+  ["new-tab", "--window=w1"],
+  ["split", "horizontal"],
+  ["split", "vertical", "--window=w:1001", "--tab=t1", "--pane=p1"],
 ];
 
 const seamLists = SEAM_CASES.map((argv) => nativeCommandArgs(parseCLI(argv)));
-const swiftLists = `[${seamLists.map((list) => `[${list.map((value) => JSON.stringify(value)).join(', ')}]`).join(', ')}]`;
+const swiftLists = `[${seamLists.map((list) => `[${list.map((value) => JSON.stringify(value)).join(", ")}]`).join(", ")}]`;
 
 async function run(command, timeout) {
-  const child = Bun.spawn(command, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  const child = Bun.spawn(command, {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const output = new Response(child.stdout).text();
   const errors = new Response(child.stderr).text();
-  const stop = () => child.kill('SIGKILL');
-  process.once('SIGTERM', stop);
+  const stop = () => child.kill("SIGKILL");
+  process.once("SIGTERM", stop);
   const timer = setTimeout(stop, timeout);
   try {
-    const [code, stdout, stderr] = await Promise.all([child.exited, output, errors]);
-    expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited,
+      output,
+      errors,
+    ]);
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
     return stdout;
   } finally {
     clearTimeout(timer);
-    process.removeListener('SIGTERM', stop);
+    process.removeListener("SIGTERM", stop);
   }
 }
 
@@ -500,6 +534,8 @@ do {
     var suggestion = ""
     var takesTyping = true
     var asksWhenTyped = false
+    // vim's normal mode, where a letter such as D is a command that deletes text.
+    var normalMode = false
     var userAdds = ""
     var asking = false
     var log: [String] = []
@@ -526,12 +562,13 @@ do {
         read: { (self.screen, findPromptBoxWithoutCursor(rawText: self.screen)) },
         type: {
           self.log.append("type")
-          if self.takesTyping { self.insert($0 + self.userAdds) }
+          if self.normalMode, $0 != "[" { (self.typed, self.cursor) = ([], 0) }
+          if self.takesTyping, !self.normalMode { self.insert($0 + self.userAdds) }
           self.asking = self.asksWhenTyped
         },
         backspace: {
           self.log.append("backspace")
-          guard self.takesTyping, self.cursor > 0 else { return }
+          guard self.takesTyping, !self.normalMode, self.cursor > 0 else { return }
           self.cursor -= 1
           self.typed.remove(at: self.cursor)
         },
@@ -575,6 +612,37 @@ do {
   check(shared.refusal(seesCursor: true, hidden: false, message) is PromptNotShown && shared.log == ["type"], "a backspace never removes what the user typed")
   typedCharacterCount = 0
 
+  // Without a label, the message itself is the first thing in the box.
+  let plain = "Do the tests\nthen stop"
+  for (suggestion, hidden) in [("", true), ("Try \"fix the tests\"", true), ("", false)] {
+    let agent = FakeAgent()
+    agent.suggestion = suggestion
+    check(try deliverPrompt(plain, to: agent.pane(hidden: hidden)).outcome == .started, "a message without a label is delivered")
+    check(agent.transcript.last == "❯ Do the tests\n  then stop ", "the test character is not left in the message")
+    check(agent.log == (hidden ? ["type", "backspace", "type", "submit"] : ["type", "type", "submit"]), "nothing is taken back out where the user may be typing")
+  }
+  let emoji = FakeAgent()
+  check(try deliverPrompt("⚠️ Check the tests", to: emoji.pane(hidden: false)).outcome == .started, "a first character that is shown differently is still recognised")
+  for cursor in [0, 6, 21] {
+    let agent = FakeAgent("check the tests\nplease", cursor: cursor)
+    check((agent.refusal(plain) as? DraftInPromptBox)?.tested == true, "a hidden draft stops a message without a label")
+    check(agent.text == "check the tests\nplease" && agent.cursor == cursor, "that draft is left as it was")
+  }
+  let normal = FakeAgent("check the tests")
+  normal.normalMode = true
+  check(normal.refusal(plain) is PromptBoxNotTyping && normal.text == "check the tests", "a letter never reaches a draft in vim's normal mode")
+  let suggested = FakeAgent()
+  suggested.suggestion = "Try \"fix the tests\""
+  check((suggested.refusal(seesCursor: true, hidden: false, plain) as? DraftInPromptBox)?.tested == false && suggested.log.isEmpty, "text in a box that is showing is not tested with a letter")
+  typedCharacterCount = 0
+  for bad in ["/clear", "!ls", "# note", "&task", "?", "@file", ":q", "\\\\x", "exit", "QUIT"] {
+    do { try validateUnlabelledPrompt(bad); fatalError("command accepted without a label") }
+    catch { check(error is Failure, "a command cannot go without a label") }
+  }
+  for good in ["Continue", "exit the loop early", "- run the tests", "Fix #12 and /docs"] { try validateUnlabelledPrompt(good) }
+  let bare = try parseNativeArguments(["prompt", "--text= Run the tests ", "--no-label"])
+  check(bare.submit && bare.promptSender == nil && bare.promptMessage == "Run the tests", "--no-label sends the text alone")
+
   check(labelledPrompt("/clear", from: defaultPromptSender).hasPrefix("[Automated message from another agent"), "text is never run as an agent command")
   check(try validatePromptText("  keep me \n") == "keep me", "surrounding whitespace removed")
   for bad in ["", " \n ", "a\tb", "bell\u{7}"] {
@@ -587,7 +655,8 @@ do {
   }
   let command = try parseNativeArguments(["prompt", "--text=hello"])
   check(command.submit && command.promptSender == defaultPromptSender, "prompt submits under a default sender")
-  for bad in [["prompt"], ["prompt", "--text=a", "--submit"], ["prompt", "--text=a", "--allow-clipboard"], ["send", "--text=a", "--from=x"]] {
+  check(command.promptMessage == labelledPrompt("hello", from: defaultPromptSender), "a prompt is labelled unless asked otherwise")
+  for bad in [["prompt"], ["prompt", "--text=a", "--submit"], ["prompt", "--text=a", "--allow-clipboard"], ["send", "--text=a", "--from=x"], ["send", "--text=a", "--no-label"], ["prompt", "--text=a", "--no-label", "--from=x"], ["prompt", "--text=/clear", "--no-label"]] {
     do { _ = try parseNativeArguments(bad); fatalError("invalid prompt arguments accepted") }
     catch { check(error is Failure, "invalid prompt arguments rejected") }
   }
@@ -766,18 +835,21 @@ for list in seamCases {
 print("Passed \(count) native iTerm AX guard checks")
 `
   // Bun can turn a raw non-ASCII character into \uXXXX, which Swift spells \u{XXXX}.
-  .replace(/\\u([0-9A-Fa-f]{4})/g, '\\u{$1}')
-  .replace('__SEAM_LISTS__', swiftLists);
+  .replace(/\\u([0-9A-Fa-f]{4})/g, "\\u{$1}")
+  .replace("__SEAM_LISTS__", swiftLists);
 
-test('native Swift guard harness and wrapper-to-native seam checks pass', async () => {
-  const workDir = await mkdtemp(path.join(tmpdir(), 'iterm-native-guards-'));
+test("native Swift guard harness and wrapper-to-native seam checks pass", async () => {
+  const workDir = await mkdtemp(path.join(tmpdir(), "iterm-native-guards-"));
   try {
     const bundle = await captureNativeBundle(ITERM_NATIVE_BUNDLE);
-    const moduleCache = path.join(workDir, 'module-cache');
+    const moduleCache = path.join(workDir, "module-cache");
     const guards = nativeGuardBundle(bundle, assertions, moduleCache);
     const inputs = await writeNativeSnapshot(guards, workDir);
-    const binary = path.join(workDir, 'iterm-guards');
-    await run(nativeCompileCommand(guards, inputs, binary), guards.recipe.compileTimeout);
+    const binary = path.join(workDir, "iterm-guards");
+    await run(
+      nativeCompileCommand(guards, inputs, binary),
+      guards.recipe.compileTimeout
+    );
     const stdout = await run([binary], 30000);
     expect(stdout.trim()).toMatch(/^Passed \d+ native iTerm AX guard checks$/);
     const passed = Number(stdout.match(/Passed (\d+)/)[1]);

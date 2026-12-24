@@ -260,10 +260,16 @@ struct NativeCommand {
   let submit: Bool
   let allowClipboard: Bool
   var tabMatch: String? = nil
-  // Set for prompt only.
+  // Set for prompt only, and nil there when the message carries no label.
   var promptSender: String? = nil
   // Set for wait only.
   var waitSeconds: Int? = nil
+
+  // What prompt types, or nil for every other command.
+  var promptMessage: String? {
+    guard operation == "prompt", let text else { return nil }
+    return promptSender.map { labelledPrompt(text, from: $0) } ?? text
+  }
 }
 
 let nativeBareOperations = Set([
@@ -325,6 +331,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   var allowClipboard = false
   var tabMatch: String?
   var sender: String?
+  var unlabelled = false
   var waitSeconds: Int?
   var seen = Set<String>()
 
@@ -352,6 +359,8 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
       try require(!tabMatch!.isEmpty, "--match cannot be empty")
     } else if flag.hasPrefix("--from=") {
       sender = try validatePromptSender(String(flag.dropFirst("--from=".count)))
+    } else if flag == "--no-label" {
+      unlabelled = true
     } else if flag == "--visible" {
       visible = true
     } else if flag.hasPrefix("--tail=") {
@@ -420,6 +429,8 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   }
   try require(tabMatch == nil || op == "tabs", "--match requires tabs")
   try require(sender == nil || op == "prompt", "--from requires prompt")
+  try require(!unlabelled || op == "prompt", "--no-label requires prompt")
+  try require(!unlabelled || sender == nil, "--no-label cannot be combined with --from")
   try require(waitSeconds == nil || op == "wait", "--timeout requires wait")
   if op == "wait" {
     try require(
@@ -452,7 +463,9 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
       try require(t >= f, "--to-line must be greater than or equal to --from-line")
     }
   }
-  if allPanes || ignoreCase || seen.contains("--context") || (op != "inspect" && seen.contains("--limit")) {
+  if allPanes || ignoreCase || seen.contains("--context")
+    || (op != "inspect" && seen.contains("--limit"))
+  {
     try require(op == "search", "Search options require search")
     try require(!(allPanes && paneRef != nil), "--all-panes cannot be combined with --pane")
   }
@@ -476,6 +489,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   } else if op == "prompt" {
     try require(text != nil, "prompt requires --text=TEXT")
     text = try validatePromptText(text!)
+    if unlabelled { try validateUnlabelledPrompt(text!) }
     try require(
       !submit && !allowClipboard,
       "prompt always types and submits; omit --submit and --allow-clipboard")
@@ -518,7 +532,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
     allPanes: allPanes, ignoreCase: ignoreCase, contextLines: contextLines,
     searchLimit: searchLimit, pages: pages, text: text, submit: submit || op == "prompt",
     allowClipboard: allowClipboard, tabMatch: tabMatch,
-    promptSender: op == "prompt" ? sender ?? defaultPromptSender : nil,
+    promptSender: op == "prompt" && !unlabelled ? sender ?? defaultPromptSender : nil,
     waitSeconds: op == "wait" ? waitSeconds ?? defaultWaitSeconds : nil)
 }
 
@@ -559,7 +573,8 @@ func selectWindow(
 func activateWindowBackground(_ window: ITermWindow, raise: Bool = false) throws -> Bool {
   // Read live: activating iTerm2 can change its main window after discovery.
   if (liveAttr(window.element, kAXMainAttribute) as? Bool) == true { return false }
-  try require(!window.minimized, "Window \(window.ref) is minimized; unminimize it before switching")
+  try require(
+    !window.minimized, "Window \(window.ref) is minimized; unminimize it before switching")
   try sampleDesktop("before-switch-window")
   sharedFocus?.tookWindow(window.element)
   if raise { _ = try interactionAXAction(window.element, kAXRaiseAction as CFString) }
@@ -579,7 +594,8 @@ func activateTab(_ window: ITermWindow, _ tabs: [ITermTab], _ target: ITermTab) 
   if target.active { return (target, false) }
   try requireNoModal(window.element)
   guard let tabElement = target.element else {
-    throw Failure(description: "Tab \(target.ref) cannot be switched because no tab bar control is exposed")
+    throw Failure(
+      description: "Tab \(target.ref) cannot be switched because no tab bar control is exposed")
   }
   try sampleDesktop("before-switch-tab")
   sharedFocus?.changedTab(from: tabs.first(where: \.active)?.element, to: tabElement)
@@ -593,12 +609,15 @@ func activateTab(_ window: ITermWindow, _ tabs: [ITermTab], _ target: ITermTab) 
   guard let verified = refreshed.first(where: { sameElement($0.element, tabElement) }),
     verified.active
   else {
-    throw Failure(description: "Tab \(target.ref) was switched away again; run tabs before retrying")
+    throw Failure(
+      description: "Tab \(target.ref) was switched away again; run tabs before retrying")
   }
   return (verified, true)
 }
 
-func activateTabInWindow(_ window: ITermWindow, ref: String) throws -> (tab: ITermTab, changed: Bool) {
+func activateTabInWindow(_ window: ITermWindow, ref: String) throws -> (
+  tab: ITermTab, changed: Bool
+) {
   let tabs = try discoverTabs(window)
   return try activateTab(window, tabs, tabs[try resolveTabTarget(tabs.map(\.descriptor), ref: ref)])
 }
@@ -642,15 +661,18 @@ func whileTabHolds<T>(_ window: ITermWindow, tab expected: ITermTab?, _ body: ()
     if let wanted = expected?.element, !sameElement(active.element, wanted) {
       throw Failure(
         description:
-          "The user switched away from tab \(expected!.ref) before it could be read; rerun when they pause")
+          "The user switched away from tab \(expected!.ref) before it could be read; rerun when they pause"
+      )
     }
     let value = try body()
     let held =
-      try active.element.map { tabIsActive($0) } ?? (try discoverTabs(window).allSatisfy(\.implicit))
+      try active.element.map { tabIsActive($0) }
+      ?? (try discoverTabs(window).allSatisfy(\.implicit))
     if held { return (tabs, active, value) }
   }
   throw Failure(
-    description: "The active tab in \(window.ref) kept changing while it was being read; pass --tab=tN")
+    description:
+      "The active tab in \(window.ref) kept changing while it was being read; pass --tab=tN")
 }
 
 // Decides whether this command may affect the user's keyboard, waits for a pause when it
@@ -709,7 +731,8 @@ func focusPaneInWindow(
     let holder = observed.first { $0.focused == true }
     try requireFrontmost(
       "Focusing pane \(paneRef)",
-      because: "\(holder.map { "pane \($0.ref) has focus" } ?? "another pane has focus") and iTerm2 "
+      because:
+        "\(holder.map { "pane \($0.ref) has focus" } ?? "another pane has focus") and iTerm2 "
         + "only allows pane switching while it is the active app")
   }
   func verified(changed: Bool, steps: Int) throws -> (ITermPane, Bool, Int) {
@@ -717,7 +740,9 @@ func focusPaneInWindow(
     guard let pane = refreshed.first(where: { CFEqual($0.textArea, target.textArea) }),
       pane.focused == true
     else {
-      throw Failure(description: "Pane \(paneRef) lost focus while it was being verified; run panes before retrying")
+      throw Failure(
+        description:
+          "Pane \(paneRef) lost focus while it was being verified; run panes before retrying")
     }
     return (pane, changed, steps)
   }
@@ -1015,7 +1040,8 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
     }
     let panesBefore = try discoverPanes(window)
     let focusedBefore = panesBefore.first { $0.focused == true }
-    let (verifiedPane, changed, steps) = try focusPaneInWindow(app, window: window, paneRef: requested)
+    let (verifiedPane, changed, steps) = try focusPaneInWindow(
+      app, window: window, paneRef: requested)
     let tabs = try discoverTabs(window)
     let activeTab = tabs.first(where: \.active) ?? tabs[0]
     let panesAfter = try discoverPanes(window)
@@ -1187,7 +1213,8 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
     guard let bar = pane.scrollBar, pane.scrollBarSettable else {
       throw Failure(description: "Pane \(pane.ref) does not expose a scroll bar that can be moved")
     }
-    try require(pane.scrollable, "Pane \(pane.ref) has no scrollback; everything is already visible")
+    try require(
+      pane.scrollable, "Pane \(pane.ref) has no scrollback; everything is already visible")
     func position() -> Double? { (liveAttr(bar, kAXValueAttribute) as? NSNumber)?.doubleValue }
     func moveBar(to value: Double) throws {
       try require(
@@ -1294,7 +1321,8 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
     guard let pane = panes.first else {
       throw Failure(
         description:
-          "Window \(window.ref) opened, but its terminal pane was not exposed; run panes before continuing")
+          "Window \(window.ref) opened, but its terminal pane was not exposed; run panes before continuing"
+      )
     }
     try emit([
       "operation": "new-window",
@@ -1412,7 +1440,8 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
     else {
       throw Failure(
         description:
-          "The pane was split, but which pane is new could not be confirmed; run panes before continuing")
+          "The pane was split, but which pane is new could not be confirmed; run panes before continuing"
+      )
     }
     try emit([
       "operation": "split",
@@ -1471,8 +1500,10 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       targetPane = selected
     }
     let expectedWindowId = try windowId(window.element, pid)
-    let beforeChars = (liveAttr(targetPane.textArea, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? 0
-    let beforeLine = (liveAttr(targetPane.textArea, kAXInsertionPointLineNumberAttribute) as? NSNumber)
+    let beforeChars =
+      (liveAttr(targetPane.textArea, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? 0
+    let beforeLine =
+      (liveAttr(targetPane.textArea, kAXInsertionPointLineNumberAttribute) as? NSNumber)
       .map { $0.intValue + 1 }
     let tabs = try discoverTabs(window)
     let activeTab = tabs.first(where: \.active) ?? tabs[0]
@@ -1495,7 +1526,7 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       try verifyPaneFocus()
     }
 
-    let prompt = command.promptSender.map { labelledPrompt(command.text!, from: $0) }
+    let prompt = command.promptMessage
     var promptDelivery: PromptDelivery?
 
     do {
@@ -1563,11 +1594,14 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
         "next": (error as? GuidedError)?.next
           ?? (inputMayHaveBeenSent
             ? "Read the target pane before retrying; input may already have reached the terminal."
-            : "Nothing was sent. Inspect the target pane before retrying."),
+            : "Nothing was sent. Inspect the target pane before retrying.")
+          ,
       ]
       if let text = prompt ?? command.text, !command.allowClipboard {
         // prompt ends its message with one extra space, which is not part of the text.
-        let length = try prompt == nil ? validateSendText(text).unicodeScalars.count : text.unicodeScalars.count
+        let length =
+          try prompt == nil
+          ? validateSendText(text).unicodeScalars.count : text.unicodeScalars.count
         stopped["typed"] = ["characters": min(typedCharacterCount, length), "of": length]
       }
       if let restoration = clipboardRestoration { stopped["clipboardRestoration"] = restoration }
@@ -1585,8 +1619,10 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       settle(0.1)
       afterText = liveAttr(targetPane.textArea, kAXValueAttribute) as? String
     }
-    let afterChars = (liveAttr(targetPane.textArea, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? 0
-    let afterLine = (liveAttr(targetPane.textArea, kAXInsertionPointLineNumberAttribute) as? NSNumber)
+    let afterChars =
+      (liveAttr(targetPane.textArea, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? 0
+    let afterLine =
+      (liveAttr(targetPane.textArea, kAXInsertionPointLineNumberAttribute) as? NSNumber)
       .map { $0.intValue + 1 }
     var payload: [String: Any] = [
       "operation": command.operation,
@@ -1612,7 +1648,7 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
     if let requested = command.target { payload["requested"] = requested }
     if let prompt, let promptDelivery {
       payload["prompt"] = [
-        "from": command.promptSender!,
+        "from": command.promptSender as Any? ?? NSNull(),
         "message": prompt,
         "outcome": promptDelivery.outcome.rawValue,
         "boxBefore": promptDelivery.boxBefore,
@@ -1655,7 +1691,8 @@ do {
     "operation": op,
     "status": "stopped",
     "error": String(describing: error),
-    "next": "Inspect iTerm2 state with inspect or inspect --ui before retrying; no input is replayed automatically.",
+    "next":
+      "Inspect iTerm2 state with inspect or inspect --ui before retrying; no input is replayed automatically.",
   ]
   if ["send", "send-key", "prompt"].contains(op) {
     receipt["inputMayHaveBeenSent"] = inputMayHaveBeenSent

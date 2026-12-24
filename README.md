@@ -68,7 +68,7 @@ agy plugin install /absolute/path/to/iterm-ax-plugin
 
 ## Quickstart
 
-In any of these apps, ask your assistant something like *"What is running in my iTerm2 tabs?"* or *"Read the latest error from pane 2 in iTerm2"*. The `iterm-ax` skill loads when it's relevant.
+In any of these apps, ask your assistant something like _"What is running in my iTerm2 tabs?"_ or _"Read the latest error from pane 2 in iTerm2"_. The `iterm-ax` skill loads when it's relevant.
 
 You don't need to run anything yourself: your assistant calls the helper for you. To try the helper directly from a clone:
 
@@ -95,16 +95,16 @@ If that check reports missing access, run `permissions --request`. This opens **
 
 All commands go through one entrypoint, `bun skills/iterm-ax/scripts/iterm.mjs <command>`. Run it with `--help` for the full reference. The commands are grouped below.
 
-| Area | Commands |
-|---|---|
-| Setup and diagnosis | `permissions [--request]`, `inspect`, `inspect --ui [--filter=TEXT] [--limit=N] [--depth=N]` |
-| Discovery | `windows`, `tabs [--window=REF] [--match=TEXT] [--processes]`, `panes [--window=REF] [--tab=REF]` |
-| Navigation | `switch-window REF`, `switch-tab REF [--window=REF]`, `focus-pane REF [--window=REF] [--tab=REF]` |
-| Reading and search | `read [--window=REF] [--tab=REF] [--pane=REF] [--visible\|--tail=N\|--from-line=N --to-line=N]`, `search QUERY [--all-panes] [--context=N] [--ignore-case] [--limit=N]` |
-| Scrolling | `scroll up\|down\|top\|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=REF]` |
-| Terminal input and layout | `send --text=TEXT [--submit] [--allow-clipboard]`, `send-key KEY`, `new-window`, `new-tab`, `split horizontal\|vertical` |
-| Prompting an agent | `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=REF]` |
-| Waiting | `wait` with `--pane=REF`, `--tab=REF` or `--window=REF`, and `[--timeout=SECONDS]` |
+| Area                      | Commands                                                                                                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Setup and diagnosis       | `permissions [--request]`, `inspect`, `inspect --ui [--filter=TEXT] [--limit=N] [--depth=N]`                                                                            |
+| Discovery                 | `windows`, `tabs [--window=REF] [--match=TEXT] [--processes]`, `panes [--window=REF] [--tab=REF]`                                                                       |
+| Navigation                | `switch-window REF`, `switch-tab REF [--window=REF]`, `focus-pane REF [--window=REF] [--tab=REF]`                                                                       |
+| Reading and search        | `read [--window=REF] [--tab=REF] [--pane=REF] [--visible\|--tail=N\|--from-line=N --to-line=N]`, `search QUERY [--all-panes] [--context=N] [--ignore-case] [--limit=N]` |
+| Scrolling                 | `scroll up\|down\|top\|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=REF]`                                                                                      |
+| Terminal input and layout | `send --text=TEXT [--submit] [--allow-clipboard]`, `send-key KEY`, `new-window`, `new-tab`, `split horizontal\|vertical`                                                |
+| Prompting an agent        | `prompt --text=TEXT [--from=NAME\|--no-label] [--window=REF] [--tab=REF] [--pane=REF]`                                                                                  |
+| Waiting                   | `wait` with `--pane=REF`, `--tab=REF` or `--window=REF`, and `[--timeout=SECONDS]`                                                                                      |
 
 A few examples:
 
@@ -138,7 +138,7 @@ bun $I read --pane=p:EXAMPLE-PANE-ID --tail=40
 bun $I send --pane=p:EXAMPLE-PANE-ID --text='git status' --submit
 ```
 
-`prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It sends only from a prompt box without a draft, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words. In a hidden tab it cannot see whether text in the box is Claude Code's greyed-out suggestion or your draft, so it types one character to find out. If it is your draft, it takes the character back out and stops.
+`prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It sends only from a prompt box without a draft, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words. `--no-label` leaves that mark out, for your own tools. In a hidden tab it cannot see whether text in the box is Claude Code's greyed-out suggestion or your draft, so it types one character to find out. If it is your draft, it takes the character back out and stops.
 
 `wait` returns when a pane needs attention: a command is back at its shell prompt, Claude Code stopped working, or Claude Code asks a question. It never switches tabs or takes focus, and other commands can run while it waits. It exits with 0 only when the pane is free, so this reads the result only after the build ends:
 
@@ -153,27 +153,28 @@ Every read and listing prints references, such as `w:1234`, `t2`, `p1`, and `--f
 
 There are no config files. Behaviour is set per command with these flags:
 
-| Flag | Applies to | Default | Description |
-|---|---|---|---|
-| `--format=text\|json\|full-json` | all | `text` | Trimmed plain text, full captured text as JSON, or JSON with the native accessibility receipt and diagnostics |
-| `--interaction=background\|foreground` | navigation, `panes`, reading, scroll, input and layout commands | `background` | `foreground` may bring iTerm2 to the front once, or borrow focus while you are using it. Use it only when you allow it for that command. `new-window`, `new-tab`, `split`, `--allow-clipboard` and switching split panes need iTerm2 in front |
-| `--window=REF` | `inspect`, `tabs`, `panes`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-tab`, `split` | main window (`tabs` and `switch-tab` by title: every window) | Window ID (`w:1234`), 1-based index (`w1`) or exact unique window title |
-| `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split`. All but `focus-pane`, `scroll` and `split` leave it hidden when macOS allows AppleScript |
-| `--match=TEXT` | `tabs` | off | Lists only tabs whose title contains the text, ignoring case |
-| `--processes` | `tabs` | off | Adds the running program, its running time and its folder to every tab, including hidden ones. Uses AppleScript, which macOS asks you to allow once |
-| `--pane=REF` | `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | focused pane | 1-based spatial pane index (`p1`, top-to-bottom then left-to-right), or `p:<id>` for one exact pane in any window. `scroll` and `split` take only an index |
-| `--visible` / `--tail=N` / `--from-line=N` / `--to-line=N` | `read` | `--tail=80` | Select the visible viewport, trailing 1–5000 lines, or an exact 1-based line range |
-| `--all-panes` / `--context=N` / `--ignore-case` / `--limit=N` | `search` | target pane, 1 line context, 50 matches | Search all split panes in the active tab, tune context (0–10) and match cap (1–200) |
-| `--pages=N` | `scroll up\|down` | `1` | Scroll 1–20 pages, stopping early on no progress |
-| `--submit` | `send` | off | Press Return once after sending text |
-| `--timeout=SECONDS` | `wait` | `60` | How long to wait for the pane (1–3600) |
-| `--from=NAME` | `prompt` | `another agent` | Who the message is from, up to 60 characters, shown in its label |
-| `--allow-clipboard` | `send` | off | Allows temporary clipboard paste via Edit → Paste, with best-effort restore |
-| `--lock-timeout=SECONDS` | all | `30` | How long to wait for another running helper command to finish (0–120) |
+| Flag                                                          | Applies to                                                                                                                           | Default                                                      | Description                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--format=text\|json\|full-json`                              | all                                                                                                                                  | `text`                                                       | Trimmed plain text, full captured text as JSON, or JSON with the native accessibility receipt and diagnostics                                                                                                                                         |
+| `--interaction=background\|foreground`                        | navigation, `panes`, reading, scroll, input and layout commands                                                                      | `background`                                                 | `foreground` may bring iTerm2 to the front once, or borrow focus while you are using it. Use it only when you allow it for that command. `new-window`, `new-tab`, `split`, `--allow-clipboard` and switching split panes need iTerm2 in front         |
+| `--window=REF`                                                | `inspect`, `tabs`, `panes`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-tab`, `split` | main window (`tabs` and `switch-tab` by title: every window) | Window ID (`w:1234`), 1-based index (`w1`) or exact unique window title                                                                                                                                                                               |
+| `--tab=REF`                                                   | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split`                                             | active tab                                                   | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split`. All but `focus-pane`, `scroll` and `split` leave it hidden when macOS allows AppleScript |
+| `--match=TEXT`                                                | `tabs`                                                                                                                               | off                                                          | Lists only tabs whose title contains the text, ignoring case                                                                                                                                                                                          |
+| `--processes`                                                 | `tabs`                                                                                                                               | off                                                          | Adds the running program, its running time and its folder to every tab, including hidden ones. Uses AppleScript, which macOS asks you to allow once                                                                                                   |
+| `--pane=REF`                                                  | `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split`                                                                    | focused pane                                                 | 1-based spatial pane index (`p1`, top-to-bottom then left-to-right), or `p:<id>` for one exact pane in any window. `scroll` and `split` take only an index                                                                                            |
+| `--visible` / `--tail=N` / `--from-line=N` / `--to-line=N`    | `read`                                                                                                                               | `--tail=80`                                                  | Select the visible viewport, trailing 1–5000 lines, or an exact 1-based line range                                                                                                                                                                    |
+| `--all-panes` / `--context=N` / `--ignore-case` / `--limit=N` | `search`                                                                                                                             | target pane, 1 line context, 50 matches                      | Search all split panes in the active tab, tune context (0–10) and match cap (1–200)                                                                                                                                                                   |
+| `--pages=N`                                                   | `scroll up\|down`                                                                                                                    | `1`                                                          | Scroll 1–20 pages, stopping early on no progress                                                                                                                                                                                                      |
+| `--submit`                                                    | `send`                                                                                                                               | off                                                          | Press Return once after sending text                                                                                                                                                                                                                  |
+| `--timeout=SECONDS`                                           | `wait`                                                                                                                               | `60`                                                         | How long to wait for the pane (1–3600)                                                                                                                                                                                                                |
+| `--from=NAME`                                                 | `prompt`                                                                                                                             | `another agent`                                              | Who the message is from, up to 60 characters, shown in its label                                                                                                                                                                                      |
+| `--no-label`                                                  | `prompt`                                                                                                                             | off                                                          | Sends the message without the label that marks it as automated. Refuses text that the agent would run as a command, such as `/clear`                                                                                                                  |
+| `--allow-clipboard`                                           | `send`                                                                                                                               | off                                                          | Allows temporary clipboard paste via Edit → Paste, with best-effort restore                                                                                                                                                                           |
+| `--lock-timeout=SECONDS`                                      | all                                                                                                                                  | `30`                                                         | How long to wait for another running helper command to finish (0–120)                                                                                                                                                                                 |
 
-| Environment variable | Required | Default | Description |
-|---|---|---|---|
-| `ITERM_AX_PROFILE` | No | unset | `1` prints one line of accessibility read counts to stderr on exit. `sites` also lists them by call site. It never prints terminal text, titles or paths |
+| Environment variable | Required | Default | Description                                                                                                                                              |
+| -------------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ITERM_AX_PROFILE`   | No       | unset   | `1` prints one line of accessibility read counts to stderr on exit. `sites` also lists them by call site. It never prints terminal text, titles or paths |
 
 The compiled helper is cached in `~/.cache/iterm-ax`. Delete that folder to force a rebuild.
 

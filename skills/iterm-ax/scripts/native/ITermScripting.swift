@@ -121,7 +121,8 @@ struct PaneNotReached: GuidedError {
     case .permission: return "Ask the user before running tabs --processes."
     case .visibleOnly: return "Rerun without --visible, or with --tail=N."
     case .key:
-      return "If the user agrees, switch to its tab with switch-tab, run panes and use its pN reference."
+      return
+        "If the user agrees, switch to its tab with switch-tab, run panes and use its pN reference."
     case .textInBox: return "Run panes for that tab, then rerun with the pane's pN reference."
     default: return "Rerun the same command. If it stops again, run tabs --processes."
     }
@@ -132,7 +133,9 @@ struct PaneNotFound: GuidedError {
   let ref: String
   let place: String
   var description: String { "No pane \(ref) is open in \(place). It may have been closed" }
-  var next: String { "Run tabs --processes to list the open split panes with their p:<id> references." }
+  var next: String {
+    "Run tabs --processes to list the open split panes with their p:<id> references."
+  }
 }
 
 struct PaneNotNamed: GuidedError {
@@ -272,7 +275,8 @@ let compiledScript = NSAppleScript(source: itermScript)
 // 'ascr', 'psbr' and 'snam' call a handler of a compiled script by name (ASRegistry.h).
 func fourCharacters(_ code: String) -> UInt32 { code.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
 
-func handlerCall(_ handler: String, _ arguments: [NSAppleEventDescriptor]) -> NSAppleEventDescriptor {
+func handlerCall(_ handler: String, _ arguments: [NSAppleEventDescriptor]) -> NSAppleEventDescriptor
+{
   let event = NSAppleEventDescriptor(
     eventClass: fourCharacters("ascr"), eventID: fourCharacters("psbr"),
     targetDescriptor: .null(), returnID: AEReturnID(kAutoGenerateReturnID),
@@ -630,7 +634,8 @@ struct ScriptedWriter {
 }
 
 let shellNames = Set([
-  "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "xonsh", "elvish", "login",
+  "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "xonsh", "elvish",
+  "login",
 ])
 
 func sendWithoutShowing(_ command: NativeCommand, app: AXUIElement, pid: pid_t) throws
@@ -647,8 +652,7 @@ func sendWithoutShowing(_ command: NativeCommand, app: AXUIElement, pid: pid_t) 
     let writer = ScriptedWriter(target: target, id: id, ref: target.ref(id, asked: asked))
     let before = try readScriptedPane(target, id: id, asked: asked)
     var promptReceipt: [String: Any]?
-    if let sender = command.promptSender {
-      let message = labelledPrompt(command.text!, from: sender)
+    if let message = command.promptMessage {
       func box() -> (rawText: String, box: PromptBox?) {
         guard let pane = try? readScriptedPane(target, id: id, asked: asked),
           !shellNames.contains(pane.job)
@@ -665,7 +669,8 @@ func sendWithoutShowing(_ command: NativeCommand, app: AXUIElement, pid: pid_t) 
           },
           submit: { try writer.write(["\r"]) }))
       promptReceipt = [
-        "from": sender, "message": message, "outcome": delivery.outcome.rawValue,
+        "from": command.promptSender as Any? ?? NSNull(), "message": message,
+        "outcome": delivery.outcome.rawValue,
         "boxBefore": delivery.boxBefore, "boxAfter": delivery.boxAfter as Any? ?? NSNull(),
       ]
     } else if let bytes {

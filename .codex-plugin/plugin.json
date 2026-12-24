@@ -1,6 +1,6 @@
 {
   "name": "iterm-ax",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Read, search and navigate iTerm2 windows, tabs and split panes on macOS with a bundled Swift accessibility helper.",
   "author": {
     "name": "Matthew Herod",
@@ -16,10 +16,7 @@
     "longDescription": "Read, search and navigate iTerm2 windows, tabs and split panes on macOS with a bundled Swift accessibility helper.",
     "developerName": "Matthew Herod",
     "category": "Productivity",
-    "capabilities": [
-      "Read",
-      "Write"
-    ],
+    "capabilities": ["Read", "Write"],
     "websiteURL": "https://github.com/mherod/iterm-ax-plugin",
     "composerIcon": "./assets/iterm-ax-logo.png",
     "logo": "./assets/iterm-ax-logo.png",
