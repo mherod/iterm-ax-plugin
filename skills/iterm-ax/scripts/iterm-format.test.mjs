@@ -91,6 +91,16 @@ describe('parseCLI', () => {
     [['send', '--text=hi', '--from=build agent'], '--from requires prompt'],
     [['send-key', 'cmd-q'], 'Unsupported key'],
     [['focus-pane', 'pane1'], 'Pane reference'],
+    [['focus-pane', 'p:PANE-0001'], 'needs a pane on screen'],
+    [['scroll', 'up', '--pane=p:PANE-0001'], 'needs a pane on screen'],
+    [['split', 'vertical', '--pane=p:PANE-0001'], 'needs a pane on screen'],
+    [['read', '--pane=p:'], 'Pane reference'],
+    [['read', '--pane=p:PANE 0001'], 'Pane reference'],
+    [['read', '--pane=p:PANE"0001'], 'Pane reference'],
+    [['read', '--pane=p:PANE-0001', '--visible'], 'without showing it'],
+    [['read', '--pane=p:PANE-0001', '--interaction=foreground'], 'without showing it'],
+    [['send', '--text=hi', '--pane=p:PANE-0001', '--allow-clipboard'], 'without showing it'],
+    [['search', 'err', '--all-panes', '--pane=p:PANE-0001'], '--all-panes cannot be combined'],
     [['tabs', '--tab=t1'], 'tabs does not accept --tab'],
     [['tabs', '--match='], '--match requires 1 to 200 characters'],
     [['read', '--match=dev'], '--match requires tabs'],
@@ -262,9 +272,16 @@ describe('formatting and ANSI stripping', () => {
 
     const session = { tty: 'ttys001', program: 'node', shellOnly: false, runningSeconds: 307, cwd: null };
     const observed = compactOutput(receipt, 'tabs');
-    observed.windows[0].tabs[1].sessions = [session, { ...session, program: 'less' }];
+    observed.windows[0].tabs[0].sessions = [{ ...session, ref: 'p:PANE-0001' }];
+    observed.windows[0].tabs[1].sessions = [
+      { ...session, ref: 'p:PANE-0002' },
+      { ...session, ref: 'p:PANE-0003', program: 'less' },
+    ];
     const running = formatOutput({ ...observed, processes: { status: 'ok' } }, 'text');
-    expect(running).toContain('--window=w:1001\n       running node for 5m\n       running less for 5m\n');
+    expect(running).toContain(
+      '--window=w:1001\n       running node for 5m\n         p:PANE-0002\n       running less for 5m\n         p:PANE-0003\n'
+    );
+    expect(running).not.toContain('PANE-0001');
     expect(running).not.toContain('Running programs');
     expect(rendered).not.toContain('running');
 

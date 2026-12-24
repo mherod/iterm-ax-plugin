@@ -52,21 +52,36 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
   - Presses the tab's `AXRadioButton` via `AXPress` (allowing iTerm2's real `AXEnabled == false` behavior on tab buttons) and verifies `AXValue == 1` and the main window afterward. A tab that is already showing in the main window is a verified no-op.
 - `focus-pane pN [--window=REF] [--tab=REF]`: focuses split pane `pN` by making the target window main, ensuring the target tab is active, and cycling `AXMenuBar → Window → Split Pane → Select Split Pane → Next Pane` via `AXPress` at most `paneCount + 1` steps until the application's `AXFocusedUIElement` is the retained target `AXTextArea`. Needs iTerm2 in front unless the pane already has focus.
 
+## Using a Pane Without Showing It
+
+`panes`, `read`, `search`, `send`, `send-key` and `prompt` can use a pane whose tab is not showing without switching to it, taking focus or bringing iTerm2 forward. They ask iTerm2 through AppleScript, only when macOS already allows it. That is checked without prompting.
+
+- **`--pane=p:<id>`** names a pane by iTerm2's permanent id. `panes --tab=REF` lists the ids of a hidden tab with split panes, and `tabs --processes` lists them for every tab with split panes. `read`, `search`, `send`, `send-key` and `prompt` accept one.
+  - It finds the pane in any window, so `--window` and `--tab` are optional. If they are given and wrong, the command stops.
+  - It also works while the tab is showing. That reaches a split pane without moving focus from the one the user is in.
+  - It never shows a tab. If the pane cannot be used that way, the command stops and says why. `--visible`, `--allow-clipboard` and `--interaction=foreground` are rejected with it.
+  - `focus-pane`, `scroll` and `split` need a position on screen, `p1`..`pN`.
+- **`--tab=REF`** for a hidden tab works the same way in background mode. A tab with one pane needs nothing more and is reported as `p1`. For split panes, `read` and `search` take the pane in use in that tab, `search --all-panes` takes all of them, and input stops until you name one.
+- A `--tab` command is done by showing the tab for a moment instead, with a `Note` saying why, when AppleScript is not allowed or does not answer, when `--pane=pN` names one of several hidden panes, and for the cases below.
+- **Keys:** `enter`, `tab`, `escape`, `backspace`, `space` and `ctrl-*` are sent. `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `page-up` and `page-down` are not, because what they send depends on the program and AppleScript does not say.
+- **Prompts:** the prompt box must be completely empty. A greyed-out suggestion, which a newly started agent shows, cannot be told from a draft without the cursor.
+- **Broadcasting:** input is withheld if iTerm2 is set to send typing in that window to several panes at once (`Shell → Broadcast Input`), because the text would reach the others too.
+- Nothing is sent a second time. If iTerm2 stops answering partway, the command stops with `inputMayHaveBeenSent: true`.
+
 ## Reading, Searching and Scrolling
 
-- `read [--window=REF] [--tab=REF] [--pane=pN] [--visible | --tail=N | --from-line=N --to-line=N]`:
+- `read [--window=REF] [--tab=REF] [--pane=pN|p:ID] [--visible | --tail=N | --from-line=N --to-line=N]`:
   - Defaults to `--tail=80` (trailing 80 lines, accepts 1–5000).
   - `--visible` returns the lines on screen, worked out from where the text sits inside its scroll area. It falls back to `AXVisibleCharacterRange` when that geometry is missing, because iTerm2 reports the whole buffer there.
-  - With `--tab=REF`, a tab that is not showing is read through AppleScript without switching to it or taking focus. This applies in background mode, when macOS already allows AppleScript for iTerm2 and the tab has a single pane. The permission is checked without prompting.
-  - Otherwise the tab is shown for the read and the previous tab is put back, and a `Note` gives the reason. If the user changes tab meanwhile, the read is repeated or stopped, never mislabeled.
+  - A tab that is not showing is read without switching to it, as described above. Otherwise it is shown for the read and the previous tab is put back. If the user changes tab meanwhile, the read is repeated or stopped, never mislabeled.
   - Line numbers of a hidden tab count from the start of its scrollback. Once the tab is showing, iTerm2 exposes only its last 1,000 lines by default, so numbers from one do not carry over to the other. A very long scrollback can take iTerm2 a moment to hand over.
   - `--from-line=N` / `--to-line=N` slices a 1-based inclusive line range (bounded to at most 5,000 lines per call).
   - `--visible`, `--tail`, and `--from-line`/`--to-line` are mutually exclusive.
   - Reading a non-focused split pane (`--pane=p2`) reads its `AXTextArea` directly without changing pane focus.
-- `search QUERY [--window=REF] [--tab=REF] [--pane=pN | --all-panes] [--context=N] [--ignore-case] [--limit=N]`:
+- `search QUERY [--window=REF] [--tab=REF] [--pane=pN|p:ID | --all-panes] [--context=N] [--ignore-case] [--limit=N]`:
   - Searches exposed terminal text for literal `QUERY` (1–200 characters, no control characters).
-  - `--all-panes` scans every split pane in the active tab; cannot combine with `--pane`.
-  - With `--tab=REF`, a hidden tab is searched without switching to it under the same conditions as `read`.
+  - `--all-panes` scans every split pane in the tab; cannot combine with `--pane`.
+  - A hidden tab is searched without switching to it under the same conditions as `read`.
   - `--context=0..10` (default 1) includes surrounding lines; `--limit=1..200` (default 50) caps returned matches.
   - Purely read-only: never opens iTerm2's Find bar or modifies selection.
 - `scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN]`:
@@ -76,16 +91,18 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
 
 ## Terminal Input and Layout Creation
 
-- `send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN]`:
+- `send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN|p:ID]`:
   - Accepts 1–4000 characters; newlines and tabs are allowed, other control characters are rejected (use `send-key`).
+  - Text for a pane that is not showing goes to that pane by id, as described above, and needs no focus. The rest of this list is about a pane that is showing.
   - Verifies no modal/sheet blocks the window, waits up to 2 seconds for held modifier keys or mouse buttons to be released, checks the window ID, and checks before every chunk that the target `AXTextArea` is the application's `AXFocusedUIElement`.
   - Default mode posts Unicode `CGEvent` chunks directly to iTerm2's PID without touching the clipboard. It works while another app is in front when the target pane already has focus in its window.
   - With `--allow-clipboard` (needs iTerm2 in front), preserves up to 64 clipboard items / 16 MiB with an ownership lease tag, invokes `Edit → Paste`, and restores the clipboard on a best-effort basis while preserving any newer user copy.
   - Sends one Return key only when `--submit` is explicitly passed.
-- `send-key KEY [--window=REF] [--tab=REF] [--pane=pN]`:
+- `send-key KEY [--window=REF] [--tab=REF] [--pane=pN|p:ID]`:
   - Sends one key from the strict allowlist: `enter`, `tab`, `escape`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `page-up`, `page-down`, `ctrl-c`, `ctrl-d`, `ctrl-z`, `ctrl-l`, `ctrl-a`, `ctrl-e`, `ctrl-u`, `ctrl-k`, `ctrl-w`, `ctrl-r`.
-- `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN]`: gives a message to a coding agent running in the pane.
+- `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN|p:ID]`: gives a message to a coding agent running in the pane.
   - Types only when the pane shows a Claude Code prompt box (a `❯` line between two rules) that holds the cursor and no draft. A question, a permission request, a shell or another agent stops it with nothing typed.
+  - In a pane that is not showing, the box must be empty and the last thing on screen. One character is typed and seen in the box before the rest.
   - Hints such as `Try "..."` look like typed text but leave the cursor in front of them. If the text turns out to be a draft with the cursor moved to its start, the one character typed is removed and the command stops.
   - Sends `[Automated message from NAME via iterm-ax, not typed by the user] TEXT`. `NAME` defaults to `another agent` and takes up to 60 characters without brackets. The label also stops text such as `/clear` or `!ls` from running as a command. When the user asks for one of those, use `send` without `--submit`, read the prompt box, then `send-key enter`.
   - Accepts 1–4000 characters. Newlines stay inside the message. Tabs are rejected, because agents treat them as a command.

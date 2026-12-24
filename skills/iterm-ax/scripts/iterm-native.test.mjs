@@ -52,6 +52,12 @@ const SEAM_CASES = [
   ['prompt', '--text=run the tests'],
   ['prompt', '--text=/clear\nline two', '--from=build agent', '--window=w:1001', '--tab=t2', '--pane=p1'],
   ['--interaction=foreground', 'prompt', '--text=--from=x'],
+  ['read', '--pane=p:PANE-0001', '--tail=5'],
+  ['read', '--window=w:1001', '--tab=t2', '--pane=p:PANE-0001', '--from-line=1'],
+  ['search', 'TypeError', '--pane=p:PANE-0001'],
+  ['send', '--text=git status', '--submit', '--pane=p:PANE-0001'],
+  ['send-key', 'ctrl-c', '--pane=p:PANE-0001'],
+  ['prompt', '--text=run the tests', '--pane=p:PANE-0001'],
   ['new-window'],
   ['--interaction=foreground', 'new-window'],
   ['new-tab'],
@@ -246,6 +252,20 @@ do {
   check(try resolvePaneTarget(panes, ref: "p2") == 1, "resolve pane by pN")
   do { _ = try resolvePaneTarget(panes, ref: "p3"); fatalError("out-of-range pane accepted") }
   catch { check(error is Failure, "out-of-range pane rejected") }
+
+  check(paneId("p:PANE-0001") == "PANE-0001", "a pane id is read from its reference")
+  for bad in ["p1", "p:", "p:short", "p:PANE 0001", "p:PANE\"0001", "p:PANÉ-0001", "p:" + String(repeating: "a", count: 65), "PANE-0001"] {
+    check(paneId(bad) == nil, "\(bad) is not a pane id")
+  }
+  for bad in [
+    ["scroll", "up", "--pane=p:PANE-0001"], ["split", "vertical", "--pane=p:PANE-0001"],
+    ["read", "--pane=p:no"], ["read", "--visible", "--pane=p:PANE-0001"],
+    ["--interaction=foreground", "send", "--text=a", "--pane=p:PANE-0001"],
+    ["send", "--text=a", "--allow-clipboard", "--pane=p:PANE-0001"],
+  ] {
+    do { _ = try parseNativeArguments(bad); fatalError("accepted \(bad)") }
+    catch { check(error is Failure, "a pane id is never used where the pane must be on screen") }
+  }
 }
 
 // 5. Key allowlist, send text validation & UI redaction guards
@@ -438,6 +458,18 @@ do {
   check(agent(["! "]) == nil, "another input mode is not a prompt box")
   check(agent(["❯ one", "⏺ reply"], line: 4) == nil, "a transcript between rules is not a prompt box")
 
+  // Without the cursor, only the last thing on screen counts.
+  func unseen(_ lines: [String]) -> PromptBox? {
+    findPromptBoxWithoutCursor(rawText: lines.joined(separator: "\n"))
+  }
+  check(unseen(["⏺ ready", rule, "❯", rule, "  status (example)"]) == PromptBox(lines: 3...3, text: "", cursorAtStart: true), "an empty box is found without the cursor")
+  check(unseen([rule, "❯ half a draft", rule])?.text == "half a draft", "text in the box is reported, whoever wrote it")
+  check(unseen([rule, "❯ old", rule, "⏺ reply", rule, "❯", rule])?.text == "", "the last box is the one in use")
+  check(unseen([rule, "❯", rule, "  status", rule, "  Turn this on?", "  ❯ 1. Yes", "    2. No"]) == nil, "a question below the box is not a box")
+  check(unseen([rule, "❯", rule, "  Allow this?", "  ❯ 1. Yes"]) == nil, "a question right under the box takes the input")
+  check(unseen([rule, "❯", rule] + Array(repeating: "$ make", count: 11)) == nil, "a box left behind further up is not in use")
+  check(unseen(["~/project", "❯"]) == nil && unseen([rule, rule]) == nil && unseen([rule]) == nil && unseen([]) == nil, "nothing else is a box")
+
   let message = labelledPrompt("Run **all** the tests\nthen stop", from: "build agent")
   let sent = ["❯ [Automated message from build agent via iterm-ax,", "  not typed by the user] Run all the tests", "  then stop"]
   func sighting(_ transcript: [String], _ shown: [String], earlier: Int = 0) -> PromptSighting {
@@ -475,46 +507,73 @@ do {
   }
 }
 
-// 11. Reading a tab that is not showing
+// 11. Reaching a pane that is not showing
 do {
-  let tabs = ScriptedTabs(devices: [["/dev/ttys001"], ["/dev/ttys002", "/dev/ttys003"], ["/dev/ttys004"]], shown: "/dev/ttys002")
-  func match(
-    _ before: ScriptedTabs, _ after: ScriptedTabs? = nil, count: Int = 3, shown: Int = 2, target: Int = 1
-  ) -> HiddenTabMatch {
-    matchHiddenTab(before: before, after: after ?? before, tabCount: count, shownIndex: shown, targetIndex: target)
-  }
-  check(match(tabs) == .matched, "a hidden tab with one pane is matched")
-  check(match(tabs, target: 3) == .matched, "tabs on either side of the one showing are matched")
-  check(match(tabs, count: 2) == .differs, "a different number of tabs is never guessed at")
-  check(match(tabs, shown: 3) == .differs, "a different tab showing means the order cannot be trusted")
-  check(match(tabs, target: 2) == .differs, "the tab that is showing is left to accessibility")
-  check(match(tabs, target: 4) == .differs, "a tab past the end is not read")
-  let reordered = ScriptedTabs(devices: [["/dev/ttys004"], ["/dev/ttys002", "/dev/ttys003"], ["/dev/ttys001"]], shown: "/dev/ttys002")
-  check(match(tabs, reordered) == .differs, "tabs that moved during the read are not matched")
-  let switched = ScriptedTabs(devices: tabs.devices, shown: "/dev/ttys004")
-  check(match(tabs, switched) == .differs, "a switch during the read is not matched")
-  let onFirst = ScriptedTabs(devices: tabs.devices, shown: "/dev/ttys001")
-  check(match(onFirst, shown: 1, target: 2) == .splitPanes(2), "split panes cannot be told apart while hidden")
-  check(match(ScriptedTabs(devices: [[""], ["/dev/ttys002"]], shown: "/dev/ttys002"), count: 2) == .differs, "a tab without a terminal is not read")
-  check(match(ScriptedTabs(devices: [], shown: ""), count: 0, shown: 0, target: 0) == .differs, "an empty answer is not matched")
+  let tabs = ScriptedTabs(panes: [["a"], ["b", "c"], ["d"]], current: ["a", "c", "d"], shown: "c")
+  check(tabs.shownIndex == 2, "the tab showing is the one holding the pane in use")
+  check(tabsAgree(tabs, tabCount: 3, shownIndex: 2), "matching reads are trusted")
+  check(!tabsAgree(tabs, tabCount: 2, shownIndex: 2), "a different number of tabs is never guessed at")
+  check(!tabsAgree(tabs, tabCount: 3, shownIndex: 3), "a different tab showing means the order cannot be trusted")
+  check(!tabsAgree(ScriptedTabs(panes: [[""], ["b"]], current: ["", "b"], shown: "b"), tabCount: 2, shownIndex: 2), "a pane without an id is not used")
+  check(!tabsAgree(ScriptedTabs(panes: [[], ["b"]], current: ["", "b"], shown: "b"), tabCount: 2, shownIndex: 2), "a tab without panes is not used")
+  check(!tabsAgree(ScriptedTabs(panes: [], current: [], shown: ""), tabCount: 0, shownIndex: 0), "an empty answer is not trusted")
+  check(tabs.sameTabs(as: ScriptedTabs(panes: tabs.panes, current: ["a", "b", "d"], shown: "b")), "moving between the panes of a tab changes no tab")
+  check(!tabs.sameTabs(as: ScriptedTabs(panes: [["d"], ["b", "c"], ["a"]], current: ["d", "c", "a"], shown: "c")), "tabs that moved during the read are noticed")
+  check(!tabs.sameTabs(as: ScriptedTabs(panes: tabs.panes, current: tabs.current, shown: "d")), "a switch during the read is noticed")
 
-  let list = NSAppleEventDescriptor.list()
-  for (offset, devices) in tabs.devices.enumerated() {
-    let tab = NSAppleEventDescriptor.list()
-    for (index, device) in devices.enumerated() { tab.insert(NSAppleEventDescriptor(string: device), at: index + 1) }
-    list.insert(tab, at: offset + 1)
+  func choice(_ ids: [String], ref: String? = nil, all: Bool = false, input: Bool = false) throws -> PaneChoice {
+    try choosePanes(ids, current: ids.last!, ref: ref, all: all, forInput: input)
   }
-  check(scriptedTabs(shown: NSAppleEventDescriptor(string: "/dev/ttys002"), devices: list) == tabs, "the AppleScript answer keeps its tab and pane order")
-  check(scriptedTabs(shown: nil, devices: nil) == ScriptedTabs(devices: [], shown: ""), "a missing answer is empty")
+  let two = ["PANE-0001", "PANE-0002"]
+  check(try choice(["PANE-0001"], input: true) == .panes(["PANE-0001"]), "the only pane needs no name")
+  check(try choice(["PANE-0001"], ref: "p1", input: true) == .panes(["PANE-0001"]), "p1 is a tab's only pane")
+  check(try choice(two) == .panes(["PANE-0002"]), "reading takes the pane in use")
+  check(try choice(two, input: true) == .unnamed(2), "input never picks between panes")
+  check(try choice(two, ref: "p1") == .position(2) && choice(two, ref: "p1", input: true) == .position(2), "a position is never guessed from AppleScript's order")
+  check(try choice(two, ref: "p:PANE-0001", input: true) == .panes(["PANE-0001"]), "an id names its pane")
+  check(try choice(two, all: true) == .panes(two), "every pane is listed")
+  for (ids, ref) in [(two, "p:PANE-0009"), (["PANE-0001"], "p2"), (["PANE-0001"], "p0")] {
+    do { _ = try choice(ids, ref: ref); fatalError("missing pane accepted") }
+    catch { check(error is Failure, "\(ref) is not in the tab") }
+  }
 
-  let script = hiddenTabScript(windowId: 1001, tabIndex: 3)
-  for verb in ["activate", "launch", "reopen", "select", "write", "create", "close", "split", "delete", "keystroke"] {
-    check(script.range(of: "\\b" + verb + "\\b", options: [.regularExpression, .caseInsensitive]) == nil, "the hidden tab script never uses \(verb)")
+  func strings(_ values: [String]) -> NSAppleEventDescriptor {
+    let list = NSAppleEventDescriptor.list()
+    for (index, value) in values.enumerated() { list.insert(scriptText(value), at: index + 1) }
+    return list
   }
-  check(script.range(of: "\\bset (frontmost|current|index|bounds|miniaturized|text|contents)\\b", options: .regularExpression) == nil, "the hidden tab script changes nothing")
-  check(script.components(separatedBy: "window id 1001").count > 5 && !script.contains("window 1"), "the window is addressed by id")
-  check(script.contains("text of session 1 of tab 3 of window id 1001"), "the requested tab is read")
-  check(script.hasPrefix("if application id") && script.contains("is not running then error"), "a closed iTerm2 is not opened")
+  let nested = NSAppleEventDescriptor.list()
+  for (offset, panes) in tabs.panes.enumerated() { nested.insert(strings(panes), at: offset + 1) }
+  check(scriptedTabs([nested, strings(tabs.current), scriptText("c")]) == tabs, "the AppleScript answer keeps its tab and pane order")
+  check(scriptedTabs([]).panes.isEmpty, "a missing answer is empty")
+
+  // Compiling the script needs iTerm2's dictionary, which CI does not have, so only its text is checked.
+  let parts = itermScript.components(separatedBy: "on writepane")
+  check(parts.count == 2, "one handler writes")
+  let changes = "\\b(activate|launch|reopen|select|create|close|split|delete|keystroke|set variable)\\b|\\bset (frontmost|current|index|bounds|miniaturized|text|contents)\\b"
+  check(itermScript.range(of: changes, options: [.regularExpression, .caseInsensitive]) == nil, "no handler shows, opens or rearranges anything")
+  check(parts[0].range(of: "\\bwrite\\b", options: .regularExpression) == nil, "reading never writes")
+  check(parts[1].components(separatedBy: "write text").count == 2, "there is one place that writes")
+  check(parts[1].contains("session id paneId of tab tabNumber of window id windowId to write text piece newline NO"), "input names its pane, tab and window by id")
+  check(!parts[1].contains("contents of"), "iTerm2 takes contents for the text of a pane, not of a variable")
+  let guardAt = parts[1].range(of: "isBroadcastSource")!.lowerBound
+  check(guardAt < parts[1].range(of: "write text")!.lowerBound && parts[1].contains("is not \"0\" then return"), "input is withheld unless every pane says it is not broadcasting")
+  check(itermScript.components(separatedBy: "is not running then").count == 4, "no handler opens a closed iTerm2")
+  check(itermScript.range(of: "(first|current|every|front) window|window [0-9]", options: .regularExpression) == nil, "windows are addressed by id")
+
+  let call = handlerCall("writepane", [scriptInteger(1001), scriptText("a\" & quit & \"")])
+  check(call.paramDescriptor(forKeyword: keyDirectObject)?.atIndex(2)?.stringValue == "a\" & quit & \"", "text travels as data, never as script")
+
+  check(scriptedPieces("ls -la", submit: true) == ["ls -la", "\r"], "Return is sent on its own")
+  check(scriptedPieces("one\n\ntwo") == ["one", "\r", "\r", "two"], "each new line is a Return")
+  check(scriptedPieces("one\ntwo", newline: promptNewline.character) == ["one", "\n", "two"], "a prompt keeps its lines together")
+  let long = String(repeating: "👩‍💻é", count: 100)
+  check(scriptedPieces(long).joined() == long && scriptedPieces(long).allSatisfy { $0.count <= 64 }, "long text is split between characters")
+  let withheld = ["up", "down", "left", "right", "home", "end", "page-up", "page-down", "delete"]
+  for (name, key) in namedTerminalKeys {
+    check((scriptedKey(key) == nil) == withheld.contains(name), "\(name) is sent only when its bytes are certain")
+  }
+  check(scriptedKey(namedTerminalKeys["ctrl-c"]!) == "\u{3}" && scriptedKey(namedTerminalKeys["enter"]!) == "\r" && scriptedKey(namedTerminalKeys["escape"]!) == "\u{1B}", "control keys keep their bytes")
 
   check(trimScriptedText("$ make   \n\n  done \n   \n\n") == "$ make\n\n  done", "padding and the empty rows below the cursor are dropped")
   check(trimScriptedText("\n \n") == "" && trimScriptedText("") == "", "an empty screen is empty")
@@ -523,9 +582,12 @@ do {
   check(scriptedFolder("/Users/example/project") == "/Users/example/project", "the folder is kept")
   check(scriptedFolder("") == nil && scriptedFolder("msng") == nil && scriptedFolder(nil) == nil, "an unknown folder is null")
 
-  let blocks: [HiddenReadBlock] = [.visibleOnly, .permission, .splitPanes(2), .noAnswer(-1712), .tabsDiffer]
+  let blocks: [ScriptingBlock] = [.visibleOnly, .permission, .position(2), .key("up"), .textInBox, .noAnswer(-1712), .tabsDiffer]
   check(blocks.allSatisfy { $0.note("t3").contains("t3") } && Set(blocks.map { $0.note("t3") }).count == blocks.count, "each reason names the tab and reads differently")
-  check(HiddenReadBlock.permission.note("t3").contains("tabs --processes"), "a missing permission names the remedy")
+  check(ScriptingBlock.permission.note("t3").contains("tabs --processes"), "a missing permission names the remedy")
+  check(PaneNotReached(ref: "p:PANE-0001", block: .permission).next.contains("Ask the user"), "permission is the user's to give")
+  check(ScriptedWriteStopped(code: -1712, characters: 0, total: 9).description.contains("at least 0 of 9"), "an unanswered write admits what it does not know")
+  check(ScriptedWriteStopped(code: -1728, characters: 4, total: 9).next.contains("before retrying"), "a write that stopped is never replayed")
 }
 
 // 12. Wrapper-to-native CLI seam check

@@ -1,6 +1,7 @@
 // Pure CLI parsing and output rendering. Plain text treats all UI/terminal strings as untrusted.
 
 import { foregroundCommands } from './iterm-interaction.mjs';
+import { isPaneId } from './iterm-output.mjs';
 import { describeSession } from './iterm-programs.mjs';
 import { compactUIObservation, formatUIObservation } from './iterm-ui.mjs';
 
@@ -78,10 +79,12 @@ function validRef(value, label) {
 }
 
 function validPaneRef(value) {
-  if (typeof value !== 'string' || !/^p[1-9]\d*$/.test(value))
-    throw usageError('Pane reference must look like p1, p2, ...');
+  if (typeof value !== 'string' || !(/^p[1-9]\d*$/.test(value) || isPaneId(value)))
+    throw usageError('Pane reference must look like p1, p2, ... or p:<id> as listed by panes');
   return value;
 }
+
+const paneIdCommands = new Set(['read', 'search', 'send', 'send-key', 'prompt']);
 
 function parseIntInRange(raw, flag, min, max) {
   if (!/^(?:0|[1-9]\d*)$/.test(raw))
@@ -351,6 +354,12 @@ export function parseCLI(argv) {
       !['read', 'search', 'scroll', 'send', 'send-key', 'prompt', 'split'].includes(op)
     )
       throw usageError(`${op} does not accept --pane`);
+    if (isPaneId(paneRef) && !paneIdCommands.has(op))
+      throw usageError(`${op} needs a pane on screen; use p1, p2, ... instead of p:<id>`);
+    if (isPaneId(paneRef) && (interaction === 'foreground' || allowClipboard || visible))
+      throw usageError(
+        'A p:<id> pane is used without showing it; omit --interaction=foreground, --allow-clipboard and --visible'
+      );
 
     if (visible || tail !== undefined || fromLine !== undefined || toLine !== undefined) {
       if (op !== 'read') throw usageError('--visible, --tail, --from-line and --to-line require read');
@@ -377,7 +386,8 @@ export function parseCLI(argv) {
 
     if (op === 'switch-window') validRef(args[1], 'switch-window target');
     if (op === 'switch-tab') validRef(args[1], 'switch-tab target');
-    if (op === 'focus-pane') validPaneRef(args[1]);
+    if (op === 'focus-pane' && isPaneId(validPaneRef(args[1])))
+      throw usageError('focus-pane needs a pane on screen; use p1, p2, ... instead of p:<id>');
 
     if (op === 'scroll') {
       if (!['up', 'down', 'top', 'bottom'].includes(args[1]))
@@ -474,6 +484,9 @@ const promptOutcomes = {
   queued: 'The agent is busy, so the message is queued and will be read later.',
   unconfirmed: 'Submitted, but the screen does not show whether the agent took it. Read the pane; do not resend.',
 };
+
+// AppleScript can also reach a pane that is on screen.
+const notShown = (source, tab) => source === 'applescript' && !tab.active;
 
 const focusItems = { pane: 'pane', tab: 'tab', window: 'window', app: 'the previous app' };
 
@@ -584,7 +597,12 @@ function renderText(compact) {
         lines.push(
           `- ${t.active ? '*' : ' '}${t.ref}  ${short(t.title || '(untitled)', 80)}${t.implicit ? '  [only tab]' : ''} · ${formatNavCommand(t.active ? t.navigation.read : t.navigation.switch)}`
         );
-        for (const session of t.sessions ?? []) lines.push(`       ${short(describeSession(session))}`);
+        const sessions = t.sessions ?? [];
+        for (const session of sessions) {
+          lines.push(`       ${short(describeSession(session))}`);
+          // A tab's only pane needs no name of its own.
+          if (sessions.length > 1 && session.ref) lines.push(`         ${session.ref}`);
+        }
       }
     }
     if (compact.processes?.reason) {
@@ -594,11 +612,18 @@ function renderText(compact) {
     }
   } else if (compact.operation === 'panes') {
     lines.push(
-      `Panes in ${compact.window.ref} / ${compact.tab.ref} (${short(compact.tab.title || '(untitled)', 60)}):`
+      `Panes in ${compact.window.ref} / ${compact.tab.ref} (${short(compact.tab.title || '(untitled)', 60)})${notShown(compact.source, compact.tab) ? ', a hidden tab, not switched to' : ''}:`
     );
     for (const p of compact.panes) {
       const parts = [
-        p.focused ? 'focused' : p.focused === null ? 'focus unknown' : 'inactive',
+        p.focused === null
+          ? compact.source === 'applescript'
+            ? null
+            : 'focus unknown'
+          : p.focused
+            ? 'focused'
+            : 'inactive',
+        p.columns ? `${p.columns}x${p.rows}` : null,
         p.cwd ? `cwd=${short(p.cwd, 70)}` : null,
         p.lineCount !== undefined ? `${p.lineCount} lines` : `${p.characterCount} chars`,
         p.cursorLine !== null ? `cursor=${p.cursorLine}` : null,
@@ -640,7 +665,7 @@ function renderText(compact) {
       `lines ${r.startLine}-${r.endLine} of ${r.totalLines} (${r.mode})`,
       p.cursorLine !== null ? `cursor=${p.cursorLine}` : null,
       p.scrollPosition !== null ? `scroll=${Math.round(p.scrollPosition * 100)}%` : null,
-      r.source === 'applescript' ? 'hidden tab, not switched to' : null,
+      notShown(r.source, compact.tab) ? 'hidden tab, not switched to' : null,
     ].filter(Boolean);
     lines.push(`Terminal ${headerParts.join(' · ')}`);
     const maxTextLines = 200;
@@ -665,7 +690,7 @@ function renderText(compact) {
   } else if (compact.operation === 'search') {
     const s = compact.search;
     lines.push(
-      `Search ${JSON.stringify(s.query)} in ${compact.window.ref}/${compact.tab.ref} (${s.totalMatches} match${s.totalMatches === 1 ? '' : 'es'}${s.truncated ? `, capped at ${s.limit}` : ''}${s.source === 'applescript' ? '; hidden tab, not switched to' : ''}):`
+      `Search ${JSON.stringify(s.query)} in ${compact.window.ref}/${compact.tab.ref} (${s.totalMatches} match${s.totalMatches === 1 ? '' : 'es'}${s.truncated ? `, capped at ${s.limit}` : ''}${notShown(s.source, compact.tab) ? '; hidden tab, not switched to' : ''}):`
     );
     for (const entry of s.panes) {
       if (!entry.matches.length) continue;
@@ -711,15 +736,21 @@ function renderText(compact) {
       `Prompted the agent in ${compact.window.ref}/${compact.tab.ref}/${compact.pane.ref} as ${short(p.from, 60)}: ${p.outcome}.`
     );
     lines.push(promptOutcomes[p.outcome]);
+    if (notShown(compact.delivery.method, compact.tab)) lines.push('The tab is hidden and was not switched to.');
     lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);
   } else if (compact.operation === 'send' || compact.operation === 'send-key') {
     const d = compact.delivery;
     lines.push(
       `${compact.operation === 'send-key' ? `Sent key ${compact.requested}` : `Sent text${d.submit ? ' and submitted' : ''}`} to ${compact.window.ref}/${compact.tab.ref}/${compact.pane.ref} via ${d.method}.`
     );
+    const cursor =
+      d.method === 'applescript'
+        ? ''
+        : `, cursor line ${d.cursorLineBefore ?? '?'} → ${d.cursorLineAfter ?? '?'}`;
     lines.push(
-      `Buffer: ${d.characterCountBefore} → ${d.characterCountAfter} chars, cursor line ${d.cursorLineBefore ?? '?'} → ${d.cursorLineAfter ?? '?'} (changed=${d.bufferChanged}).`
+      `Buffer: ${d.characterCountBefore} → ${d.characterCountAfter} chars${cursor} (changed=${d.bufferChanged}).`
     );
+    if (notShown(d.method, compact.tab)) lines.push('The tab is hidden and was not switched to.');
     if (compact.clipboardRestoration)
       lines.push(`Clipboard: ${compact.clipboardRestoration}.`);
     lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);

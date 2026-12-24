@@ -16,11 +16,11 @@ import {
 
 const terminals = [
   'W 1001 /dev/ttys002',
-  'S 1 /dev/ttys001',
-  'S 2 /dev/ttys002',
-  'S 2 /dev/ttys003',
+  'S 1 PANE-0001 /dev/ttys001',
+  'S 2 PANE-0002 /dev/ttys002',
+  'S 2 PANE-0003 /dev/ttys003',
   'W 1002 /dev/ttys004',
-  'S 1 /dev/ttys004',
+  'S 1 PANE-0004 /dev/ttys004',
   '',
 ].join('\n');
 
@@ -88,15 +88,19 @@ describe('AppleScript query', () => {
 
 describe('parsing', () => {
   test('groups terminals by window and tab', () => {
+    const pane = (n) => ({ ref: `p:PANE-000${n}`, tty: `ttys00${n}` });
     expect(parseTerminals(terminals)).toEqual({
       windows: [
-        { windowId: 1001, showing: 'ttys002', tabs: [['ttys001'], ['ttys002', 'ttys003']] },
-        { windowId: 1002, showing: 'ttys004', tabs: [['ttys004']] },
+        { windowId: 1001, showing: 'ttys002', tabs: [[pane(1)], [pane(2), pane(3)]] },
+        { windowId: 1002, showing: 'ttys004', tabs: [[pane(4)]] },
       ],
     });
-    expect(parseTerminals('W 1001 missing value\nS 1 missing value\n').windows).toEqual([
-      { windowId: 1001, showing: null, tabs: [[null]] },
+    expect(parseTerminals('W 1001 missing value\nS 1 PANE-0001 missing value\n').windows).toEqual([
+      { windowId: 1001, showing: null, tabs: [[{ ref: 'p:PANE-0001', tty: null }]] },
     ]);
+    expect(parseTerminals('W 1001 /dev/ttys001\nS 1 /dev/ttys001\n').failure.reason).toContain(
+      'unexpected form'
+    );
   });
 
   test('explains each way iTerm2 can decline', () => {
@@ -165,6 +169,7 @@ describe('readPrograms', () => {
     expect(probe.status).toBe('ok');
     expect(probe.windows[0].tabs[0]).toEqual([
       {
+        ref: 'p:PANE-0001',
         tty: 'ttys001',
         program: 'node',
         shellOnly: false,

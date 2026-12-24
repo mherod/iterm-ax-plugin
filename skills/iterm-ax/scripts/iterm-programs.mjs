@@ -2,9 +2,9 @@
 //
 // Accessibility exposes only the title of a hidden tab, so nothing there links a tab to a
 // process. iTerm2's AppleScript interface gives the terminal device of every session, and
-// macOS's process list says which program is in front on that device. This is the only place
-// the helper uses AppleScript. The script reads devices, never activates iTerm2, and does not
-// open it when it is closed.
+// macOS's process list says which program is in front on that device. The script reads devices
+// and pane ids, never activates iTerm2, and does not open it when it is closed.
+// native/ITermScripting.swift holds the other use of AppleScript: reaching a hidden pane.
 //
 // Windows are read by id. "repeat with w in windows" looks each one up by position again on
 // every use, so a window the user brings forward would swap places with another mid-read.
@@ -23,9 +23,11 @@ try
         try
           set found to "W " & windowId & " " & (tty of current session of current tab of window id windowId) & linefeed
           set tabDevices to tty of sessions of tabs of window id windowId
+          set tabPanes to id of sessions of tabs of window id windowId
+          if (tty of sessions of tabs of window id windowId) is not tabDevices then error number -1728
           repeat with t from 1 to count of tabDevices
             repeat with s from 1 to count of item t of tabDevices
-              set found to found & "S " & t & " " & (item s of item t of tabDevices) & linefeed
+              set found to found & "S " & t & " " & (item s of item t of tabPanes) & " " & (item s of item t of tabDevices) & linefeed
             end repeat
           end repeat
           set output to output & found
@@ -71,13 +73,13 @@ export function parseTerminals(text) {
   const windows = [];
   for (const line of text.split(/\r?\n|\r/).filter((entry) => entry.trim() !== '')) {
     const window = /^W (\d+) (.+)$/.exec(line);
-    const session = /^S (\d+) (.+)$/.exec(line);
+    const session = /^S (\d+) ([A-Za-z0-9-]+) (.+)$/.exec(line);
     const current = windows.at(-1);
     if (window) {
       windows.push({ windowId: Number(window[1]), showing: device(window[2]), tabs: [] });
     } else if (session && current) {
       // A session without its own terminal, such as tmux integration, is kept as null.
-      (current.tabs[Number(session[1]) - 1] ??= []).push(device(session[2]));
+      (current.tabs[Number(session[1]) - 1] ??= []).push({ ref: `p:${session[2]}`, tty: device(session[3]) });
     } else {
       return { failure: { reason: 'iTerm2 returned terminals in an unexpected form', next: rerun } };
     }
@@ -170,7 +172,7 @@ export async function readPrograms(run) {
     return { status: 'unavailable', reason: 'macOS did not return its process list', next: rerun };
   const processes = parseProcesses(list.text);
   const terminals = new Map();
-  for (const tty of windows.flatMap((window) => window.tabs.flat())) {
+  for (const { tty } of windows.flatMap((window) => window.tabs.flat())) {
     if (tty) terminals.set(tty, frontProgram(processes, tty));
   }
 
@@ -193,10 +195,11 @@ export async function readPrograms(run) {
     status: 'ok',
     windows: windows.map((window) => ({
       ...window,
-      tabs: Array.from(window.tabs, (ttys) =>
-        (ttys ?? []).map((tty) => {
+      tabs: Array.from(window.tabs, (panes) =>
+        (panes ?? []).map(({ ref, tty }) => {
           const entry = tty ? terminals.get(tty) : null;
           return {
+            ref,
             tty,
             program: entry?.program ?? null,
             shellOnly: entry?.shellOnly ?? null,

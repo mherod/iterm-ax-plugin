@@ -1,6 +1,6 @@
 # Swift Native Implementation
 
-The Bun wrapper compiles the explicit Swift source bundle declared in `scripts/iterm-native-build.mjs` using `/usr/bin/xcrun swiftc` with `AppKit` and `ApplicationServices`, ad-hoc signs it with `/usr/bin/codesign`, and caches the executable under `~/.cache/iterm-ax/<sha256>/iterm`. No npm dependencies, Python API daemons or tmux sessions are required. AppleScript is used in two places, only to read: `scripts/iterm-programs.mjs` for `tabs --processes`, and `scripts/native/ITermScripting.swift` for the text of a hidden tab.
+The Bun wrapper compiles the explicit Swift source bundle declared in `scripts/iterm-native-build.mjs` using `/usr/bin/xcrun swiftc` with `AppKit` and `ApplicationServices`, ad-hoc signs it with `/usr/bin/codesign`, and caches the executable under `~/.cache/iterm-ax/<sha256>/iterm`. No npm dependencies, Python API daemons or tmux sessions are required. AppleScript is used in two places: `scripts/iterm-programs.mjs` for `tabs --processes`, and `scripts/native/ITermScripting.swift` to read or write one named pane without showing it.
 
 ## Source Layout
 
@@ -20,7 +20,7 @@ The Bun wrapper compiles the explicit Swift source bundle declared in `scripts/i
 | `scripts/native/ITermSharing.swift` | Sharing iTerm2 with its user: when focus may be taken (`focusDecision`), waiting for a pause in physical input, noticing the user mid-command, and handing back pane, tab, window and app (`SharedFocus`). |
 | `scripts/native/ITermInteraction.swift` | Interaction mode parsing, `heldInput()`, `ForegroundInteraction`, covered-window geometry, `AXMenuBar` lookup, tab/button press helpers, strict `NamedTerminalKey` allowlist, Unicode `CGEvent` posting and guarded `withPasteClipboard`. |
 | `scripts/native/ITermPrompt.swift` | Prompting an agent: finding the prompt box (`findPromptBox`), telling a draft from a hint, the sender label, typing and submitting (`deliverPrompt`), and what became of the message (`sightPrompt`). |
-| `scripts/native/ITermScripting.swift` | Reading a tab that is not showing: the permission check that never prompts (`mayScriptITerm`), the read-only query (`hiddenTabScript`), matching its answer to the accessibility tabs (`matchHiddenTab`), and the reason given when the tab has to be shown instead (`HiddenReadBlock`). |
+| `scripts/native/ITermScripting.swift` | Using a pane that is not showing: the permission check that never prompts (`mayScriptITerm`), the script (`itermScript`, whose `writepane` handler is the only one that changes anything), finding the pane by tab or id (`routeByTab`, `routeById`) and matching it to the accessibility tabs (`tabsAgree`), sending (`ScriptedWriter`), and the reason given when the tab has to be shown instead (`ScriptingBlock`). |
 
 ## Observed iTerm2 AX Details
 

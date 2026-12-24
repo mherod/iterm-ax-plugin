@@ -97,38 +97,68 @@ function projectTab(value, windowRef) {
   };
 }
 
-// Accessibility reads only the tab that is showing, and AppleScript is used only to avoid
-// showing one. A receipt that says otherwise has put one tab's text under another's name.
-function projectTextSource(value, window, tab, receipt) {
-  const source = asString(value.source, 'text source');
-  requireField(['accessibility', 'applescript'].includes(source), `text source ${source}`);
-  requireField(
-    tab.active === (source === 'accessibility'),
-    `text source ${source}: tab ${tab.ref} is ${tab.active ? '' : 'not '}showing`
-  );
-  if (source === 'applescript') {
-    requireField(window.windowId !== null, 'text source applescript: no window id');
-    requireField(!receipt.focusReturn, 'text source applescript: focus was moved');
-    requireField(value.mode !== 'visible', 'text source applescript: a hidden tab has no visible lines');
+/** iTerm2's permanent id of a pane, unlike p1, p2, which are positions on screen. */
+export const isPaneId = (ref) => /^p:[A-Za-z0-9-]{8,64}$/.test(ref ?? '');
+
+// Accessibility reaches only the tab that is showing and names panes by position. AppleScript
+// reaches any pane without focus, but knows no positions, so it names them by id. A receipt
+// that mixes the two has put one pane's text, or the input, under another's name.
+function checkRoute(source, { window, tab, panes, receipt, asked, mode }) {
+  requireField(['accessibility', 'applescript'].includes(source), `source ${source}`);
+  const fail = (problem) => `source ${source}: ${problem}`;
+  const ids = panes.filter((pane) => isPaneId(pane.ref)).length;
+  if (source === 'accessibility') {
+    requireField(tab.active, fail(`tab ${tab.ref} is not showing`));
+    requireField(ids === 0, fail('a pane was named by id'));
+  } else {
+    requireField(window.windowId !== null, fail('no window id'));
+    requireField(!receipt.focusReturn, fail('focus was moved'));
+    requireField(mode !== 'visible', fail('no visible lines are known'));
+    requireField(
+      panes.every((pane) => pane.focused === null && pane.cursorLine === null),
+      fail('focus and cursor are not known')
+    );
+    requireField(
+      ids === panes.length || (panes.length === 1 && window.paneCount === 1 && !tab.active),
+      fail('a pane was named by its position')
+    );
   }
+  requireField(
+    !isPaneId(asked) || (panes.length === 1 && panes[0].ref === asked),
+    `asked for pane ${asked}, observed ${panes.map((pane) => pane.ref).join(', ')}`
+  );
   return source;
 }
+
+const paneScope = (windowRef, tabRef, ref) =>
+  isPaneId(ref)
+    ? [`--pane=${ref}`]
+    : [
+        ...(windowRef ? [`--window=${windowRef}`] : []),
+        ...(tabRef ? [`--tab=${tabRef}`] : []),
+        `--pane=${ref}`,
+      ];
 
 function projectPane(value, windowRef, tabRef) {
   asObject(value, 'pane');
   const ref = asString(value.ref, 'pane.ref');
+  const byId = isPaneId(ref);
+  requireField(byId || /^p[1-9]\d*$/.test(ref), `pane.ref ${ref}`);
   const scopeArgs = [
     ...(windowRef ? [`--window=${windowRef}`] : []),
     ...(tabRef ? [`--tab=${tabRef}`] : []),
   ];
   return {
-    index: asInt(value.index, 'pane.index'),
+    index: asInt(value.index, 'pane.index', byId),
     ref,
     description: asString(value.description, 'pane.description'),
     cwd: asString(value.cwd, 'pane.cwd', true),
     // null: iTerm2 did not expose which pane has focus.
     focused: asBool(value.focused, 'pane.focused', true),
     bounds: projectBounds(value.bounds),
+    ...(value.columns !== undefined
+      ? { columns: asInt(value.columns, 'pane.columns'), rows: asInt(value.rows, 'pane.rows') }
+      : {}),
     characterCount: asInt(value.characterCount, 'pane.characterCount'),
     ...(value.lineCount !== undefined ? { lineCount: asInt(value.lineCount, 'pane.lineCount') } : {}),
     cursorLine: asInt(value.cursorLine, 'pane.cursorLine', true),
@@ -143,8 +173,8 @@ function projectPane(value, windowRef, tabRef) {
     visibleCharacterRange: projectRange(value.visibleCharacterRange),
     selectedTextRange: projectRange(value.selectedTextRange),
     navigation: {
-      read: { command: 'read', args: [...scopeArgs, `--pane=${ref}`] },
-      focus: { command: 'focus-pane', args: [ref, ...scopeArgs] },
+      read: { command: 'read', args: paneScope(windowRef, tabRef, ref) },
+      focus: byId ? null : { command: 'focus-pane', args: [ref, ...scopeArgs] },
     },
   };
 }
@@ -215,7 +245,11 @@ function projectPrompt(value, delivery) {
   const boxBefore = asString(value.boxBefore, 'prompt.boxBefore');
   const boxAfter = asString(value.boxAfter, 'prompt.boxAfter', true);
   requireField(['started', 'queued', 'unconfirmed'].includes(outcome), 'prompt.outcome');
-  requireField(['empty', 'hint'].includes(boxBefore), 'prompt was typed over existing text');
+  // AppleScript does not show the cursor, so a hint there could be the user's draft.
+  requireField(
+    boxBefore === 'empty' || (boxBefore === 'hint' && delivery.method !== 'applescript'),
+    'prompt was typed over existing text'
+  );
   requireField(delivery.submit === true, 'prompt was not submitted');
   requireField(
     message.startsWith(`[Automated message from ${from} via iterm-ax, not typed by the user] `),
@@ -270,7 +304,7 @@ function projectPermissions(receipt) {
   };
 }
 
-export function compactOutput(receipt, expectedOperation, requested = null) {
+export function compactOutput(receipt, expectedOperation, requested = null, asked = null) {
   asObject(receipt, 'receipt');
   const operation = receipt.operation ?? expectedOperation;
   const recovery = Array.isArray(receipt.recovery)
@@ -398,14 +432,16 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     const tab = projectTab(receipt.tab, window.ref);
     requireField(Array.isArray(receipt.panes), 'panes array');
     const panes = projectPanes(receipt.panes, window.ref, tab.ref);
+    const source = checkRoute(receipt.source, { window, tab, panes, receipt });
     return {
       ...base,
       window,
       tab,
       tabSwitched: asBool(receipt.tabSwitched, 'tabSwitched'),
+      source,
       panes,
       coverage: {
-        scope: 'active-tab-panes',
+        scope: tab.active ? 'active-tab-panes' : 'hidden-tab-panes',
         complete: false,
         observedCount: panes.length,
       },
@@ -489,7 +525,14 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     const tab = projectTab(receipt.tab, window.ref);
     const pane = projectPane(receipt.pane, window.ref, tab.ref);
     const read = asObject(receipt.read, 'read');
-    const source = projectTextSource(read, window, tab, receipt);
+    const source = checkRoute(read.source, {
+      window,
+      tab,
+      panes: [pane],
+      receipt,
+      asked,
+      mode: read.mode,
+    });
     requireField(Array.isArray(read.lines), 'read.lines');
     const lines = read.lines.map((line) => asString(line, 'read.line'));
     const totalLines = asInt(read.totalLines, 'read.totalLines');
@@ -498,7 +541,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     const hasOlder = asBool(read.hasOlderInBuffer, 'read.hasOlderInBuffer');
     const hasNewer = asBool(read.hasNewerInBuffer, 'read.hasNewerInBuffer');
     // Name the tab: it may not be the active one by the time the hint is used.
-    const scopeArgs = [`--window=${window.ref}`, `--tab=${tab.ref}`, `--pane=${pane.ref}`];
+    const scopeArgs = paneScope(window.ref, tab.ref, pane.ref);
     const span = Math.max(20, Math.min(200, lines.length || 80));
     const olderNav =
       hasOlder && startLine > 1
@@ -548,7 +591,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
             : null,
       },
       coverage: {
-        scope: source === 'applescript' ? 'hidden-tab-buffer' : 'exposed-terminal-buffer',
+        scope: tab.active ? 'exposed-terminal-buffer' : 'hidden-tab-buffer',
         complete: false,
         totalExposedLines: totalLines,
         returnedLines: lines.length,
@@ -560,7 +603,6 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     const window = projectWindow(receipt.window);
     const tab = projectTab(receipt.tab, window.ref);
     const search = asObject(receipt.search, 'search');
-    const source = projectTextSource(search, window, tab, receipt);
     requireField(Array.isArray(search.panes), 'search.panes');
     const panes = search.panes.map((entry) => {
       asObject(entry, 'search.paneEntry');
@@ -587,9 +629,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
           navigation: {
             command: 'read',
             args: [
-              `--window=${window.ref}`,
-              `--tab=${tab.ref}`,
-              `--pane=${pane.ref}`,
+              ...paneScope(window.ref, tab.ref, pane.ref),
               `--from-line=${Math.max(1, line - 15)}`,
               `--to-line=${line + 15}`,
             ],
@@ -601,6 +641,13 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
         totalMatches: asInt(entry.totalMatches, 'search.pane.totalMatches'),
         matches,
       };
+    });
+    const source = checkRoute(search.source, {
+      window,
+      tab,
+      panes: panes.map((entry) => entry.pane),
+      receipt,
+      asked,
     });
     return {
       ...base,
@@ -619,7 +666,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
       },
       coverage: {
         scope:
-          source === 'applescript'
+          !tab.active
             ? 'hidden-tab-buffer'
             : search.allPanes
               ? 'exposed-active-tab-buffers'
@@ -701,8 +748,20 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
   if (['send', 'send-key', 'prompt'].includes(operation)) {
     const window = projectWindow(receipt.window);
     const tab = projectTab(receipt.tab, window.ref);
-    const pane = projectFocusedPane(receipt.pane, window.ref, tab.ref, 'delivery target');
     const delivery = asObject(receipt.delivery, 'delivery');
+    // Keystrokes go to the focused pane, so that pane has to be the target. AppleScript names
+    // the pane it writes to instead.
+    const scripted = delivery.method === 'applescript';
+    const pane = scripted
+      ? projectPane(receipt.pane, window.ref, tab.ref)
+      : projectFocusedPane(receipt.pane, window.ref, tab.ref, 'delivery target');
+    checkRoute(scripted ? 'applescript' : 'accessibility', {
+      window,
+      tab,
+      panes: [pane],
+      receipt,
+      asked,
+    });
     return {
       ...base,
       window,

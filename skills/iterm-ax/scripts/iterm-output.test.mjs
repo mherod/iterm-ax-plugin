@@ -96,6 +96,7 @@ describe('compactOutput validation and projection', () => {
         window: sampleWindow,
         tab: sampleTab,
         tabSwitched: false,
+        source: 'accessibility',
         panes: [samplePane],
       },
       'panes'
@@ -173,7 +174,7 @@ describe('compactOutput validation and projection', () => {
     });
   });
 
-  const ok = (operation, fields) =>
+  const ok = (operation, fields, asked) =>
     compactOutput(
       {
         operation,
@@ -183,10 +184,31 @@ describe('compactOutput validation and projection', () => {
         tab: sampleTab,
         ...fields,
       },
-      operation
+      operation,
+      null,
+      asked
     );
   const secondPane = { ...samplePane, index: 2, ref: 'p2', focused: false };
-  const panesReceipt = (...panes) => ok('panes', { tabSwitched: false, panes });
+  const panesReceipt = (...panes) =>
+    ok('panes', { tabSwitched: false, source: 'accessibility', panes });
+  const singlePaneWindow = { ...sampleWindow, paneCount: 1 };
+  const hiddenTab = { ...sampleTab, index: 2, ref: 't2', active: false };
+  const hiddenPane = {
+    ...samplePane,
+    columns: 80,
+    rows: 24,
+    focused: null,
+    bounds: null,
+    cursorLine: null,
+    scrollPosition: null,
+    scrollBarHidden: null,
+    scrollBarSettable: false,
+    scrollable: false,
+    scrollActions: [],
+    visibleCharacterRange: null,
+    selectedTextRange: null,
+  };
+  const byId = (n) => ({ ...hiddenPane, index: null, ref: `p:PANE-000${n}` });
 
   test('accepts one focused pane or unknown focus, never several focused panes', () => {
     expect(panesReceipt(samplePane, secondPane).panes.map((p) => p.focused)).toEqual([true, false]);
@@ -212,6 +234,45 @@ describe('compactOutput validation and projection', () => {
     expect(receipt(samplePane).pane.ref).toBe('p1');
     for (const focused of [false, null])
       expect(() => receipt({ ...samplePane, focused })).toThrow('was not verified as focused');
+  });
+
+  const scripted = {
+    ...delivery,
+    method: 'applescript',
+    cursorLineBefore: null,
+    cursorLineAfter: null,
+  };
+
+  test.each(['send', 'send-key'])('%s reaches a hidden pane by name and never moves focus', (operation) => {
+    const receipt = (fields = {}, asked) =>
+      ok(
+        operation,
+        { inputMayHaveBeenSent: true, delivery: scripted, tab: hiddenTab, pane: byId(1), ...fields },
+        asked
+      );
+    const out = receipt({}, 'p:PANE-0001');
+    expect(out.pane).toMatchObject({ ref: 'p:PANE-0001', index: null, focused: null });
+    const text = formatOutput(out, 'text');
+    expect(text).toContain('w:1001/t2/p:PANE-0001 via applescript.');
+    expect(text).toContain('Buffer: 1 → 5 chars (changed=true).');
+    expect(text).toContain('The tab is hidden and was not switched to.');
+    expect(text).toContain('Read: read --pane=p:PANE-0001');
+    expect(formatOutput(receipt({ tab: sampleTab }), 'text')).not.toContain('hidden');
+    expect(receipt({ window: singlePaneWindow, pane: hiddenPane }).pane.ref).toBe('p1');
+
+    expect(() => receipt({}, 'p:PANE-0002')).toThrow('asked for pane p:PANE-0002, observed p:PANE-0001');
+    expect(() => receipt({ pane: hiddenPane })).toThrow('named by its position');
+    expect(() => receipt({ window: singlePaneWindow, pane: hiddenPane, tab: sampleTab })).toThrow(
+      'named by its position'
+    );
+    expect(() => receipt({ pane: { ...byId(1), focused: true } })).toThrow('not known');
+    expect(() =>
+      receipt({ focusReturn: { state: 'returned', returned: ['tab'], userIntervened: false } })
+    ).toThrow('focus was moved');
+    expect(() => receipt({ delivery, pane: { ...samplePane, ref: 'p:PANE-0001' } })).toThrow('is not showing');
+    expect(() =>
+      receipt({ delivery, tab: sampleTab, pane: { ...samplePane, ref: 'p:PANE-0001' } })
+    ).toThrow('named by id');
   });
 
   describe('prompt', () => {
@@ -240,6 +301,20 @@ describe('compactOutput validation and projection', () => {
       const text = formatOutput(out, 'text');
       expect(text).toContain(`Prompted the agent in w:1001/t1/p1 as build agent: ${outcome}.`);
       expect(text).toContain(meaning);
+    });
+
+    test('reaches a hidden tab only through an empty prompt box', () => {
+      const hidden = (boxBefore) =>
+        ok('prompt', {
+          tab: hiddenTab,
+          pane: byId(1),
+          inputMayHaveBeenSent: true,
+          delivery: { ...scripted, submit: true },
+          prompt: { ...prompt, boxBefore },
+        });
+      expect(formatOutput(hidden('empty'), 'text')).toContain('The tab is hidden and was not switched to.');
+      expect(() => hidden('hint')).toThrow('typed over existing text');
+      expect(receipt({ boxBefore: 'hint' }).prompt.boxBefore).toBe('hint');
     });
 
     test('rejects a receipt that contradicts itself', () => {
@@ -317,20 +392,6 @@ describe('compactOutput validation and projection', () => {
   });
 
   test('a hidden tab is read without being shown, and a contradictory report is rejected', () => {
-    const hiddenTab = { ...sampleTab, index: 2, ref: 't2', active: false };
-    const hiddenPane = {
-      ...samplePane,
-      focused: null,
-      bounds: null,
-      cursorLine: null,
-      scrollPosition: null,
-      scrollBarHidden: null,
-      scrollBarSettable: false,
-      scrollable: false,
-      scrollActions: [],
-      visibleCharacterRange: null,
-      selectedTextRange: null,
-    };
     const text = {
       source: 'applescript',
       mode: 'tail',
@@ -342,8 +403,12 @@ describe('compactOutput validation and projection', () => {
       hasNewerInBuffer: false,
       selectedText: null,
     };
-    const receipt = (fields = {}, read = {}) =>
-      ok('read', { tab: hiddenTab, pane: hiddenPane, ...fields, read: { ...text, ...read } });
+    const receipt = (fields = {}, read = {}, asked) =>
+      ok(
+        'read',
+        { window: singlePaneWindow, tab: hiddenTab, pane: hiddenPane, ...fields, read: { ...text, ...read } },
+        asked
+      );
 
     const out = receipt();
     expect(out.read.source).toBe('applescript');
@@ -352,7 +417,35 @@ describe('compactOutput validation and projection', () => {
     expect(out.navigation.scrollUp).toBeNull();
     expect(formatOutput(out, 'text')).toContain('hidden tab, not switched to');
 
+    // A pane id outlives tab moves, so the hints name nothing else.
+    const split = receipt({ window: sampleWindow, pane: byId(2) }, {}, 'p:PANE-0002');
+    expect(split.navigation.older.args[0]).toBe('--pane=p:PANE-0002');
+    expect(split.navigation.older.args.join(' ')).not.toMatch(/--window|--tab/);
+    expect(split.pane.navigation).toEqual({
+      read: { command: 'read', args: ['--pane=p:PANE-0002'] },
+      focus: null,
+    });
+    const showing = receipt({ window: sampleWindow, tab: sampleTab, pane: byId(2) });
+    expect(showing.coverage.scope).toBe('exposed-terminal-buffer');
+    expect(formatOutput(showing, 'text')).not.toContain('hidden');
+    expect(() => receipt({ window: sampleWindow, pane: byId(2) }, {}, 'p:PANE-0001')).toThrow(
+      'asked for pane p:PANE-0001'
+    );
+    expect(() => receipt({ window: sampleWindow })).toThrow('named by its position');
+
+    const listed = ok('panes', {
+      tab: hiddenTab,
+      tabSwitched: false,
+      source: 'applescript',
+      panes: [byId(1), byId(2)],
+    });
+    expect(listed.coverage).toMatchObject({ scope: 'hidden-tab-panes', observedCount: 2 });
+    const list = formatOutput(listed, 'text');
+    expect(list).toContain(', a hidden tab, not switched to:');
+    expect(list).toContain('- p:PANE-0002  [80x24, cwd=/Users/example/project, 20 lines] · read --pane=p:PANE-0002');
+
     const search = ok('search', {
+      window: singlePaneWindow,
       tab: hiddenTab,
       search: {
         source: 'applescript',
@@ -371,12 +464,13 @@ describe('compactOutput validation and projection', () => {
 
     const focusReturn = { state: 'returned', returned: ['tab'], userIntervened: false };
     expect(() => receipt({ focusReturn })).toThrow('focus was moved');
-    expect(() => receipt({ tab: sampleTab })).toThrow('tab t1 is showing');
+    expect(() => receipt({ tab: sampleTab })).toThrow('named by its position');
     expect(() => receipt({}, { source: 'accessibility' })).toThrow('tab t2 is not showing');
-    expect(() => receipt({}, { source: 'guess' })).toThrow('text source guess');
-    expect(() => receipt({}, { source: undefined })).toThrow('text source');
+    expect(() => receipt({}, { source: 'guess' })).toThrow('source guess');
+    expect(() => receipt({}, { source: undefined })).toThrow('source undefined');
     expect(() => receipt({}, { mode: 'visible' })).toThrow('no visible lines');
-    expect(() => receipt({ window: { ...sampleWindow, windowId: null } })).toThrow('no window id');
+    expect(() => receipt({ window: { ...singlePaneWindow, windowId: null } })).toThrow('no window id');
+    expect(() => receipt({ pane: { ...hiddenPane, ref: 'p:../x' } })).toThrow('pane.ref');
   });
 
   test('projects handed-back focus and rejects contradictory reports', () => {

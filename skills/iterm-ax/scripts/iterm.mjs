@@ -16,7 +16,7 @@ import {
 } from './iterm-native-build.mjs';
 
 const usage =
-  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] [--processes] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN] | prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN] | new-window | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
+  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] [--processes] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN|p:ID] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|p:ID|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN|p:ID] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN|p:ID] | prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN|p:ID] | new-window | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
 
 let format = 'text';
 let requestedOperation;
@@ -60,7 +60,12 @@ try {
       'tabs --processes adds the program, running time and folder of every tab, including hidden ones,',
       'without switching tabs or taking focus. It asks iTerm2 through AppleScript, which macOS makes',
       'you allow once.',
-      'Pane references: p<index> (1-based spatial order: top-to-bottom, then left-to-right).',
+      'Pane references: p<index> (1-based spatial order: top-to-bottom, then left-to-right), or',
+      'p:<id>, the permanent id that panes lists for a hidden tab and tabs --processes for split panes.',
+      '',
+      'panes, read, search, send, send-key and prompt use a hidden tab without switching to it once',
+      'macOS allows AppleScript for iTerm2. A p:<id> pane is never switched to, and read, search,',
+      'send, send-key and prompt accept it in any window.',
       '',
       'Background commands never take the keyboard from the window, tab or pane the user is in.',
       '--interaction=foreground waits for a pause in typing, borrows focus and hands it back.',
@@ -129,7 +134,7 @@ try {
       reported = true;
       process.exitCode = 0;
     } else {
-      const observed = compactOutput(receipt, args[0], args[1] ?? null);
+      const observed = compactOutput(receipt, args[0], args[1] ?? null, parsed.paneRef);
       const compact = programs ? attachPrograms(observed, programs) : observed;
       const rendered = formatOutput(compact, format, receipt);
       const exitCode = code || (compact.status === 'stopped' ? 1 : 0);

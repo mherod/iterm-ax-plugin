@@ -22,8 +22,9 @@ struct PromptBox: Equatable {
 
 struct NoPromptBox: GuidedError {
   let pane: String
+  var seesCursor = true
   var description: String {
-    "Pane \(pane) shows no agent prompt box with the cursor in it. It may be asking a question, running something else or not be an agent. Nothing was typed"
+    "Pane \(pane) shows no agent prompt box \(seesCursor ? "with the cursor in it" : "ready for input"). It may be asking a question, running something else or not be an agent. Nothing was typed"
   }
   var next: String {
     "Read the pane. If the agent is asking a question, leave the answer to the user. For a shell, use send."
@@ -147,6 +148,19 @@ func findPromptBox(rawText: String, cursorLine: Int, cursorOffset: Int?) -> Prom
     cursorAtStart: cursorAtStart)
 }
 
+// AppleScript gives the text of a pane but not its cursor, so this accepts only the last thing
+// on screen, with room for the agent's status lines under it: a box further up is left over
+// from earlier, and a question below the box would take the input.
+// Without the cursor a hint and a draft are the same, and callers must treat any text as both.
+func findPromptBoxWithoutCursor(rawText: String) -> PromptBox? {
+  let lines = rawText.components(separatedBy: "\n")
+  guard let below = lines.lastIndex(where: isPromptRule), lines.count - below <= 11,
+    let above = lines[..<below].lastIndex(where: isPromptRule), above + 1 < below,
+    !lines[(below + 1)...].contains(where: { shownText($0[...]).first == promptMarker })
+  else { return nil }
+  return findPromptBox(rawText: rawText, cursorLine: above + 2, cursorOffset: 0)
+}
+
 func readPromptBox(_ textArea: AXUIElement) -> (rawText: String, box: PromptBox?) {
   let values = liveAttrs(
     textArea,
@@ -226,64 +240,68 @@ struct PromptDelivery {
   let outcome: PromptOutcome
 }
 
-func deliverPrompt(
-  _ message: String, pane: ITermPane, pid: pid_t, verifyBefore: () throws -> Void,
-  verifyEach: () throws -> Void, markSent: () -> Void
-) throws -> PromptDelivery {
+// How to reach the pane: by keystrokes while it has focus, or by AppleScript while it does not.
+struct PromptPane {
+  let ref: String
+  let seesCursor: Bool
+  // How far the text that can be read may trail what the agent has drawn.
+  let lag: TimeInterval
+  let read: () -> (rawText: String, box: PromptBox?)
+  let type: (String) throws -> Void
+  let backspace: () throws -> Void
+  let submit: () throws -> Void
+}
+
+func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDelivery {
   var seen: (rawText: String, box: PromptBox?) = ("", nil)
   func shows(_ expected: String, within timeout: TimeInterval) -> Bool {
-    waitUntil(timeout) {
-      seen = readPromptBox(pane.textArea)
+    waitUntil(timeout + pane.lag) {
+      seen = pane.read()
       return seen.box.map { agentText($0.text) == expected } ?? false
     }
-  }
-  func type(_ text: String) throws {
-    try postUnicodeString(
-      text, pid: pid, newline: promptNewline, verifyBefore: verifyBefore, verifyEach: verifyEach,
-      markSent: markSent)
   }
 
   // An agent that is working redraws often, so allow a moment for a complete frame.
   _ = waitUntil(1.5) {
-    seen = readPromptBox(pane.textArea)
+    seen = pane.read()
     return seen.box != nil
   }
-  guard let before = seen.box else { throw NoPromptBox(pane: pane.ref) }
+  guard let before = seen.box else { throw NoPromptBox(pane: pane.ref, seesCursor: pane.seesCursor) }
+  if !pane.seesCursor, !before.text.isEmpty { throw NeedsShowing(block: .textInBox) }
   if before.holdsDraft { throw DraftInPromptBox() }
   let earlierCopies = submittedCopies(rawText: seen.rawText, box: before, message: message).count
 
   // The space ends any @file or \ at the end of the message, where Return would pick a
   // suggestion or start a new line instead of submitting.
   var remaining = Substring(message + " ")
-  if before.mayBeHint {
+  if before.mayBeHint || !pane.seesCursor {
     // A hint disappears at the first character. A draft moves along, so take it back out.
+    // Without the cursor, this also proves that the box is what receives the input.
     let first = String(remaining.removeFirst())
-    try type(first)
+    try pane.type(first)
     if !shows(first, within: 1) {
       let draft = agentText(before.text)
       guard seen.box.map({ agentText($0.text) == first + draft }) == true else {
         throw PromptNotShown()
       }
-      try postTerminalKey(
-        namedTerminalKeys["backspace"]!, pid: pid, verifyBefore: verifyEach, markSent: markSent)
+      try pane.backspace()
       guard shows(draft, within: 1) else { throw PromptNotShown() }
       typedCharacterCount = 0
       throw DraftInPromptBox()
     }
   }
-  try type(String(remaining))
+  try pane.type(String(remaining))
   guard shows(agentText(message), within: 2) else { throw PromptNotShown() }
-  try postTerminalKey(
-    namedTerminalKeys["enter"]!, pid: pid, verifyBefore: verifyBefore, markSent: markSent)
+  try pane.submit()
 
   // Believe a result only once it has held still, because a message can pass through the
   // queue on its way to an idle agent.
-  let deadline = Date().addingTimeInterval(3)
+  let deadline = Date().addingTimeInterval(3 + pane.lag)
   var latest = PromptSighting.unclear
   var since = Date()
   while Date() < deadline {
     settle(0.1)
-    seen = readPromptBox(pane.textArea)
+    seen = pane.read()
     let sighting = sightPrompt(
       rawText: seen.rawText, box: seen.box, message: message, earlierCopies: earlierCopies)
     if sighting != latest {

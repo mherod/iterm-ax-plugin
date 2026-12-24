@@ -118,7 +118,15 @@ bun $I prompt --text='Please run the tests' --from='the docs agent' --tab='api t
 
 `tabs --processes` shows which program is running in every tab, for how long and in which folder. It includes tabs that are not showing, and never switches tabs or takes focus. Accessibility exposes only the title of a hidden tab, so this option asks iTerm2 through AppleScript which terminal each tab uses, then looks that terminal up in the macOS process list. macOS asks you to allow that the first time. It reports program names and never their arguments, which can contain passwords.
 
-`read` and `search` with `--tab` also work on a hidden tab without showing it, once macOS allows AppleScript for iTerm2. They check that permission without ever asking for it: run `tabs --processes` once to get the macOS prompt. Without it, or when the hidden tab has split panes, the tab is shown for a moment and yours is put back, and the output says why.
+`panes`, `read`, `search`, `send`, `send-key` and `prompt` with `--tab` also work on a hidden tab without showing it, once macOS allows AppleScript for iTerm2. They check that permission without ever asking for it: run `tabs --processes` once to get the macOS prompt. Without it, the tab is shown for a moment and yours is put back, and the output says why.
+
+To reach one split pane, pass the `p:<id>` that `panes` lists for a hidden tab, or that `tabs --processes` lists for any tab with split panes. It works in every window, and never switches tabs or moves your focus:
+
+```sh
+bun $I panes --window=w:1234 --tab=t2
+bun $I read --pane=p:EXAMPLE-PANE-ID --tail=40
+bun $I send --pane=p:EXAMPLE-PANE-ID --text='git status' --submit
+```
 
 `prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It types only into an empty prompt box, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words.
 
@@ -133,10 +141,10 @@ There are no config files. Behaviour is set per command with these flags:
 | `--format=text\|json\|full-json` | all | `text` | Trimmed plain text, full captured text as JSON, or JSON with the native accessibility receipt and diagnostics |
 | `--interaction=background\|foreground` | navigation, `panes`, reading, scroll, input and layout commands | `background` | `foreground` may bring iTerm2 to the front once, or borrow focus while you are using it. Use it only when you allow it for that command. `new-window`, `new-tab`, `split`, `--allow-clipboard` and switching split panes need iTerm2 in front |
 | `--window=REF` | `inspect`, `tabs`, `panes`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-tab`, `split` | main window (`tabs` and `switch-tab` by title: every window) | Window ID (`w:1234`), 1-based index (`w1`) or exact unique window title |
-| `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split`. `read` and `search` do not show it when macOS allows AppleScript |
+| `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split`. All but `focus-pane`, `scroll` and `split` leave it hidden when macOS allows AppleScript |
 | `--match=TEXT` | `tabs` | off | Lists only tabs whose title contains the text, ignoring case |
 | `--processes` | `tabs` | off | Adds the running program, its running time and its folder to every tab, including hidden ones. Uses AppleScript, which macOS asks you to allow once |
-| `--pane=REF` | `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | focused pane | 1-based spatial pane index (`p1`, top-to-bottom then left-to-right) |
+| `--pane=REF` | `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | focused pane | 1-based spatial pane index (`p1`, top-to-bottom then left-to-right), or `p:<id>` for one exact pane in any window. `scroll` and `split` take only an index |
 | `--visible` / `--tail=N` / `--from-line=N` / `--to-line=N` | `read` | `--tail=80` | Select the visible viewport, trailing 1–5000 lines, or an exact 1-based line range |
 | `--all-panes` / `--context=N` / `--ignore-case` / `--limit=N` | `search` | target pane, 1 line context, 50 matches | Search all split panes in the active tab, tune context (0–10) and match cap (1–200) |
 | `--pages=N` | `scroll up\|down` | `1` | Scroll 1–20 pages, stopping early on no progress |
@@ -183,9 +191,10 @@ Pull requests are welcome. Before opening one, run `bun run test` and `bun run v
 ## Limitations
 
 - macOS only. The helper depends on iTerm2's accessibility tree, so an iTerm2 update or custom window style can change it. When a layout does not match, the helper stops and suggests `inspect --ui` for diagnosis.
-- iTerm2 has no way to type into a split pane without focusing it. To send text to a pane you are not in, the helper needs `--interaction=foreground` and holds focus for a moment.
+- Typing into a split pane you are not in, without moving your focus, needs AppleScript permission and its `p:<id>`. With a `p1` style reference the helper needs `--interaction=foreground` and holds focus for a moment.
 - `prompt` recognises the Claude Code prompt box. With other agents it stops without typing; use `send` for those.
-- Accessibility exposes only the title of a tab that is not showing. Reading its text without showing it needs AppleScript permission and a tab without split panes. `--visible`, `panes`, `scroll` and input always need the tab to be showing.
+- Accessibility exposes only the title of a tab that is not showing, so using one without showing it needs AppleScript permission. `--visible`, `scroll`, and the arrow, Home, End, Page and Delete keys always need the tab to be showing. So does `prompt` when the prompt box shows a greyed-out suggestion, which cannot be told from your draft while hidden.
+- Input for a pane that is not showing is withheld while iTerm2 is set to broadcast typing to several panes in that window.
 - For a tab that is showing, iTerm2 exposes the last 1,000 lines by default. Older lines remain unknown.
 
 ## Licence

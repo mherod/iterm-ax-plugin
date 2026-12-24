@@ -22,11 +22,12 @@ All structured `--format=json` outputs include:
 | `observedAt` | ISO-8601 UTC timestamp of the observation |
 | `window` | `{index, ref, windowId, title, subrole, main, focused, minimized, fullscreen, modal, tabCount, paneCount, bounds, navigation}` |
 | `tab` | `{index, ref, title, active, implicit, hasCloseButton, canPress, navigation}` |
-| `pane` | `{index, ref, description, cwd, focused, bounds, characterCount, lineCount?, cursorLine, selectedTextLength, scrollPosition, scrollBarHidden, scrollBarSettable, scrollable, scrollActions, visibleCharacterRange, selectedTextRange, navigation}`. `focused` is `null` when iTerm2 does not expose which pane has focus. `cursorLine` counts from 1 |
+| `pane` | `{index, ref, description, cwd, focused, bounds, characterCount, lineCount?, cursorLine, selectedTextLength, scrollPosition, scrollBarHidden, scrollBarSettable, scrollable, scrollActions, visibleCharacterRange, selectedTextRange, navigation}`. `focused` is `null` when iTerm2 does not expose which pane has focus. `cursorLine` counts from 1. A pane named `p:<id>` has `index: null`. Panes reached through AppleScript add `columns` and `rows` |
 | `windows` (for `tabs`) | `[{window, tabs}]`, with `match`, `windowCount` and `totalTabs` beside it. With `--match`, windows without a match are left out |
-| `sessions` (on each tab, for `tabs --processes`) | `[{tty, program, shellOnly, runningSeconds, cwd}]`, one per split pane, or `null` when the tab could not be matched. `program` is `null` when nothing could be read for that terminal |
+| `sessions` (on each tab, for `tabs --processes`) | `[{ref, tty, program, shellOnly, runningSeconds, cwd}]`, one per split pane, where `ref` is its `p:<id>`, or `null` when the tab could not be matched. `program` is `null` when nothing could be read for that terminal |
 | `processes` (for `tabs --processes`) | `{status, reason?, next?}`. `status` is `ok`, `partial` or `unavailable`. The tab list is still complete, and the exit code still `0`, when it is not `ok` |
-| `read.source`, `search.source` | `accessibility` for a tab that is showing, `applescript` for a hidden tab that was read without showing it. For a hidden tab, `focused`, `bounds`, `cursorLine` and `scrollPosition` of the pane are `null`, and `coverage.scope` is `hidden-tab-buffer` |
+| `source` (for `panes`), `read.source`, `search.source` | `accessibility`, or `applescript` for a pane used without showing it. With `applescript`, `focused`, `bounds`, `cursorLine` and `scrollPosition` of the pane are `null`. For a hidden tab `coverage.scope` is `hidden-tab-buffer`, or `hidden-tab-panes` for `panes` |
+| `delivery` (for `send`, `send-key`, `prompt`) | `{method, submit, characterCountBefore, characterCountAfter, cursorLineBefore, cursorLineAfter, bufferChanged}`. `method` is `applescript` for a pane used without showing it, and the cursor lines are then `null` |
 | `switch` (for `switch-tab`) | `{requested, attempted, changed, tabChanged, windowChanged, from, to, fromWindow, toWindow}` |
 | `created` (for `new-window`) | `{windowCountBefore, windowCountAfter}`, beside the new `window`, `tab` and `pane` |
 | `prompt` (for `prompt`) | `{from, message, outcome, boxBefore, boxAfter}`. `message` is the labelled text as sent, `outcome` is `started`, `queued` or `unconfirmed`, `boxBefore` is `empty` or `hint`, and `boxAfter` is what the prompt box showed last, or `null` if it was not showing |
@@ -35,7 +36,7 @@ All structured `--format=json` outputs include:
 | `coverage` | `{scope, complete: false, ...}` making partial/exposed buffer boundaries explicit |
 | `navigation` | Structured `{command, args}` hints for follow-up reads, tab switches, pane focus or scrolling |
 | `interaction` | Present only when `--interaction=foreground` was requested; reports activation state and `focusRestoration`, which repeats `focusReturn.state`, or is `none` when nothing had to be handed back |
-| `recovery` | Present when window-coverage or clipboard-restoration notes apply, or when a hidden tab could not be read without showing it |
+| `recovery` | Present when window-coverage or clipboard-restoration notes apply, or when a hidden tab could not be used without showing it |
 
 ## Display Caps
 

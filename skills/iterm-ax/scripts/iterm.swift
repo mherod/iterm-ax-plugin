@@ -480,6 +480,16 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
       "search query must be 1 to 200 characters without control characters")
   }
 
+  if let paneRef, paneRef.hasPrefix(paneIdPrefix) {
+    try require(paneId(paneRef) != nil, "Invalid pane reference \(paneRef); copy p:<id> from panes")
+    try require(
+      paneIdOperations.contains(op), "\(op) needs a pane on screen; use p1..pN instead of p:<id>")
+    try require(
+      interaction == .background && !allowClipboard && !visible,
+      "A p:<id> pane is used without showing it; omit --interaction=foreground, --allow-clipboard and --visible"
+    )
+  }
+
   let sliceMode: ReadSliceMode =
     visible
     ? .visible
@@ -870,27 +880,40 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
 
   // panes
   if command.operation == "panes" {
+    func emitPanes(
+      window: [String: Any], tab: ITermTab, switched: Bool, source: String, panes: [[String: Any]]
+    ) throws {
+      try emit([
+        "operation": "panes",
+        "status": "ok",
+        "pid": pid,
+        "observedAt": nowISO(),
+        "window": window,
+        "tab": tab.receipt,
+        "tabSwitched": switched,
+        "source": source,
+        "panes": panes,
+      ])
+    }
+    if let (target, panes) = try readWithoutShowing(command, app: app, pid: pid) {
+      try emitPanes(
+        window: target.windowSummary, tab: target.tab, switched: false, source: "applescript",
+        panes: panes.map { $0.receipt(lineCount: splitTerminalLines($0.text).count) })
+      return 0
+    }
     let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
     try claimFocus(command, app: app, running: running, pid: pid, window: window)
     let requested = try command.tabRef.map { try activateTabInWindow(window, ref: $0) }
-    let tabSwitched = requested?.changed ?? false
     let (tabs, activeTab, panes) = try whileTabHolds(window, tab: requested?.tab) {
       try discoverPanes(window)
     }
-    let paneReceipts = panes.map { pane -> [String: Any] in
-      let raw = liveAttr(pane.textArea, kAXValueAttribute) as? String ?? ""
-      return pane.receipt(lineCount: splitTerminalLines(raw).count)
-    }
-    try emit([
-      "operation": "panes",
-      "status": "ok",
-      "pid": pid,
-      "observedAt": nowISO(),
-      "window": window.summary(tabCount: tabs.count, paneCount: panes.count),
-      "tab": activeTab.receipt,
-      "tabSwitched": tabSwitched,
-      "panes": paneReceipts,
-    ])
+    try emitPanes(
+      window: window.summary(tabCount: tabs.count, paneCount: panes.count), tab: activeTab,
+      switched: requested?.changed ?? false, source: "accessibility",
+      panes: panes.map { pane in
+        let raw = liveAttr(pane.textArea, kAXValueAttribute) as? String ?? ""
+        return pane.receipt(lineCount: splitTerminalLines(raw).count)
+      })
     return 0
   }
 
@@ -1003,9 +1026,8 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
 
   // read
   if command.operation == "read" {
-    let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
     func emitRead(
-      tabCount: Int, paneCount: Int, tab: ITermTab, pane: [String: Any], slice: LineSliceResult,
+      window: [String: Any], tab: ITermTab, pane: [String: Any], slice: LineSliceResult,
       selectedText: String, source: String
     ) throws {
       try emit([
@@ -1013,7 +1035,7 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
         "status": "ok",
         "pid": pid,
         "observedAt": nowISO(),
-        "window": window.summary(tabCount: tabCount, paneCount: paneCount),
+        "window": window,
         "tab": tab.receipt,
         "pane": pane,
         "read": [
@@ -1029,15 +1051,16 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
         ],
       ])
     }
-    if let hidden = try readHiddenTab(command, window: window, pid: pid) {
+    if let (target, panes) = try readWithoutShowing(command, app: app, pid: pid) {
       let slice = try sliceTerminalLines(
-        rawText: hidden.text, visibleRange: nil, mode: command.sliceMode)
+        rawText: panes[0].text, visibleRange: nil, mode: command.sliceMode)
       try emitRead(
-        tabCount: hidden.tabCount, paneCount: 1, tab: hidden.tab,
-        pane: hidden.paneReceipt(lineCount: slice.totalLines), slice: slice, selectedText: "",
+        window: target.windowSummary, tab: target.tab,
+        pane: panes[0].receipt(lineCount: slice.totalLines), slice: slice, selectedText: "",
         source: "applescript")
       return 0
     }
+    let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
     try claimFocus(command, app: app, running: running, pid: pid, window: window)
     let requestedTab = try command.tabRef.map { try activateTabInWindow(window, ref: $0).tab }
     let (tabs, activeTab, captured) = try whileTabHolds(window, tab: requestedTab) {
@@ -1056,7 +1079,7 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       rawText: captured.rawText, visibleRange: pane.visibleRange, mode: command.sliceMode,
       visibleLines: captured.visibleLines)
     try emitRead(
-      tabCount: tabs.count, paneCount: panes.count, tab: activeTab,
+      window: window.summary(tabCount: tabs.count, paneCount: panes.count), tab: activeTab,
       pane: pane.receipt(lineCount: slice.totalLines), slice: slice, selectedText: selectedText,
       source: "accessibility")
     return 0
@@ -1065,16 +1088,15 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
   // search
   if command.operation == "search" {
     let query = command.target!
-    let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
-    let tabCount: Int
-    let paneCount: Int
+    let windowSummary: [String: Any]
     let tab: ITermTab
     let source: String
     var buffers: [(receipt: (Int) -> [String: Any], text: String)] = []
-    if let hidden = try readHiddenTab(command, window: window, pid: pid) {
-      (tabCount, paneCount, tab, source) = (hidden.tabCount, 1, hidden.tab, "applescript")
-      buffers = [(hidden.paneReceipt, hidden.text)]
+    if let (target, panes) = try readWithoutShowing(command, app: app, pid: pid) {
+      (windowSummary, tab, source) = (target.windowSummary, target.tab, "applescript")
+      buffers = panes.map { ($0.receipt, $0.text) }
     } else {
+      let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
       try claimFocus(command, app: app, running: running, pid: pid, window: window)
       let requestedTab = try command.tabRef.map { try activateTabInWindow(window, ref: $0).tab }
       let (tabs, activeTab, captured) = try whileTabHolds(window, tab: requestedTab) {
@@ -1087,8 +1109,9 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
           panes: targets.map { ($0, liveAttr($0.textArea, kAXValueAttribute) as? String ?? "") }
         )
       }
-      (tabCount, paneCount, tab, source) = (
-        tabs.count, captured.paneCount, activeTab, "accessibility"
+      (windowSummary, tab, source) = (
+        window.summary(tabCount: tabs.count, paneCount: captured.paneCount), activeTab,
+        "accessibility"
       )
       buffers = captured.panes.map { pane, text in ({ pane.receipt(lineCount: $0) }, text) }
     }
@@ -1116,7 +1139,7 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       "pid": pid,
       "requested": query,
       "observedAt": nowISO(),
-      "window": window.summary(tabCount: tabCount, paneCount: paneCount),
+      "window": windowSummary,
       "tab": tab.receipt,
       "search": [
         "source": source,
@@ -1394,7 +1417,11 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
   }
 
   // send, send-key and prompt
-  if ["send", "send-key", "prompt"].contains(command.operation) {
+  if typingOperations.contains(command.operation) {
+    if let receipt = try sendWithoutShowing(command, app: app, pid: pid) {
+      try emit(receipt)
+      return 0
+    }
     let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
     try requireNoModal(window.element)
     try claimFocus(command, app: app, running: running, pid: pid, window: window)
@@ -1451,12 +1478,27 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
 
     do {
       if let prompt {
+        let markSent = { inputMayHaveBeenSent = true }
         promptDelivery = try deliverPrompt(
-          prompt, pane: targetPane, pid: pid, verifyBefore: verifyTargetStillPinned,
-          verifyEach: verifyPaneFocus
-        ) {
-          inputMayHaveBeenSent = true
-        }
+          prompt,
+          to: PromptPane(
+            ref: targetPane.ref, seesCursor: true, lag: 0,
+            read: { readPromptBox(targetPane.textArea) },
+            type: {
+              try postUnicodeString(
+                $0, pid: pid, newline: promptNewline, verifyBefore: verifyTargetStillPinned,
+                verifyEach: verifyPaneFocus, markSent: markSent)
+            },
+            backspace: {
+              try postTerminalKey(
+                namedTerminalKeys["backspace"]!, pid: pid, verifyBefore: verifyPaneFocus,
+                markSent: markSent)
+            },
+            submit: {
+              try postTerminalKey(
+                namedTerminalKeys["enter"]!, pid: pid, verifyBefore: verifyTargetStillPinned,
+                markSent: markSent)
+            }))
       } else if command.operation == "send-key" {
         let spec = try resolveTerminalKey(command.target!)
         try postTerminalKey(spec, pid: pid, verifyBefore: verifyTargetStillPinned) {

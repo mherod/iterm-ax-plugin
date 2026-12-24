@@ -21,9 +21,15 @@ Symptom-by-symptom recovery for the `iterm-ax` helper. Inspect live iTerm2 state
 | `Running programs unavailable: macOS did not allow ...` | The tab list is still valid. Ask the user to allow the app running the assistant to control iTerm2 in System Settings → Privacy & Security → Automation. This is separate from Accessibility access. |
 | `Running programs unavailable: iTerm2 did not answer in time ...` | macOS may be showing a permission prompt. Ask the user to answer it, then rerun once. |
 | `Running programs incomplete: The tabs of ...` | A tab opened, closed or moved during the read. Rerun `tabs --processes`. |
-| `Reading ... without showing it needs macOS to allow AppleScript` | Ask the user first, then run `tabs --processes` once so macOS shows its prompt. If they refused it earlier, they can turn iTerm2 on for the app running the assistant in System Settings → Privacy & Security → Automation. |
-| `... has N split panes. It has to be showing ...` | A hidden tab's panes cannot be told apart. If the user agrees, let the read show the tab, or use `tabs --processes` to see what is running in it. |
+| `Using ... without showing it needs macOS to allow AppleScript` | Ask the user first, then run `tabs --processes` once so macOS shows its prompt. If they refused it earlier, they can turn iTerm2 on for the app running the assistant in System Settings → Privacy & Security → Automation. |
+| `... has N split panes, and p1..pN are positions on screen` | Run `panes` for that tab and use the `p:<id>` of the pane you want. |
+| `... has N split panes and is not showing, so nothing was sent` | Same: input needs one pane named. |
+| `No pane p:<id> is open in ...` | The pane was closed, or the id is from another session of iTerm2. Run `tabs --processes` to list the open ones. |
+| `... is sent differently depending on the program` | Arrow, Home, End, Page and Delete keys need the pane to be showing. Ask the user before switching to it. |
+| `The prompt box in ... already holds text` | A greyed-out suggestion and a draft look the same while the tab is hidden. Ask the user, or wait until the box is empty. |
+| `iTerm2 is set to send typing in ... to several panes at once` | Nothing was sent. Ask the user to turn off `Shell → Broadcast Input`, then rerun. |
 | `iTerm2 did not answer when asked for ... without showing it` | iTerm2 was busy or the tab has a very long scrollback. Rerun once. |
+| `iTerm2 stopped answering ... after taking at least N of M characters` | Read the pane, then send only what is missing. |
 | `N tabs match ...` on `switch-tab` | Rerun with one of the listed references, such as `switch-tab t2 --window=w:1001`. |
 | `... has no scrollback` or `no-progress` on `scroll` | The pane currently has no scrollback beyond the visible viewport. Use `read --visible` or `read --tail=80`. |
 | `send` or `send-key` stopped with `inputMayHaveBeenSent: true` | Do not replay blindly. Run `read --pane=pN --tail=40` first to inspect whether the command or key already reached the terminal. |
