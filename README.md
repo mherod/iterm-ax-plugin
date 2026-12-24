@@ -116,7 +116,9 @@ bun $I send-key ctrl-c
 bun $I prompt --text='Please run the tests' --from='the docs agent' --tab='api tests'
 ```
 
-`tabs --processes` shows which program is running in every tab, for how long and in which folder. It includes tabs that are not showing, and never switches tabs or takes focus. Accessibility exposes only the title of a hidden tab, so this one option asks iTerm2 through AppleScript which terminal each tab uses, then looks that terminal up in the macOS process list. macOS asks you to allow that the first time. It reports program names and never their arguments, which can contain passwords.
+`tabs --processes` shows which program is running in every tab, for how long and in which folder. It includes tabs that are not showing, and never switches tabs or takes focus. Accessibility exposes only the title of a hidden tab, so this option asks iTerm2 through AppleScript which terminal each tab uses, then looks that terminal up in the macOS process list. macOS asks you to allow that the first time. It reports program names and never their arguments, which can contain passwords.
+
+`read` and `search` with `--tab` also work on a hidden tab without showing it, once macOS allows AppleScript for iTerm2. They check that permission without ever asking for it: run `tabs --processes` once to get the macOS prompt. Without it, or when the hidden tab has split panes, the tab is shown for a moment and yours is put back, and the output says why.
 
 `prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It types only into an empty prompt box, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words.
 
@@ -131,7 +133,7 @@ There are no config files. Behaviour is set per command with these flags:
 | `--format=text\|json\|full-json` | all | `text` | Trimmed plain text, full captured text as JSON, or JSON with the native accessibility receipt and diagnostics |
 | `--interaction=background\|foreground` | navigation, `panes`, reading, scroll, input and layout commands | `background` | `foreground` may bring iTerm2 to the front once, or borrow focus while you are using it. Use it only when you allow it for that command. `new-window`, `new-tab`, `split`, `--allow-clipboard` and switching split panes need iTerm2 in front |
 | `--window=REF` | `inspect`, `tabs`, `panes`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-tab`, `split` | main window (`tabs` and `switch-tab` by title: every window) | Window ID (`w:1234`), 1-based index (`w1`) or exact unique window title |
-| `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split` |
+| `--tab=REF` | `panes`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | active tab | 1-based tab index (`t1`) or exact unique tab title. Shows that tab if needed and puts the previous one back afterwards, except for `focus-pane` and `split`. `read` and `search` do not show it when macOS allows AppleScript |
 | `--match=TEXT` | `tabs` | off | Lists only tabs whose title contains the text, ignoring case |
 | `--processes` | `tabs` | off | Adds the running program, its running time and its folder to every tab, including hidden ones. Uses AppleScript, which macOS asks you to allow once |
 | `--pane=REF` | `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `split` | focused pane | 1-based spatial pane index (`p1`, top-to-bottom then left-to-right) |
@@ -183,8 +185,8 @@ Pull requests are welcome. Before opening one, run `bun run test` and `bun run v
 - macOS only. The helper depends on iTerm2's accessibility tree, so an iTerm2 update or custom window style can change it. When a layout does not match, the helper stops and suggests `inspect --ui` for diagnosis.
 - iTerm2 has no way to type into a split pane without focusing it. To send text to a pane you are not in, the helper needs `--interaction=foreground` and holds focus for a moment.
 - `prompt` recognises the Claude Code prompt box. With other agents it stops without typing; use `send` for those.
-- Tabs that are not showing expose only their titles. `tabs --processes` says what is running in them without showing them. Reading the text of one shows it briefly, then puts your tab back.
-- Only terminal buffer text iTerm2 exposes through `AXTextArea` can be read without scrolling. Content beyond the exposed buffer remains unknown.
+- Accessibility exposes only the title of a tab that is not showing. Reading its text without showing it needs AppleScript permission and a tab without split panes. `--visible`, `panes`, `scroll` and input always need the tab to be showing.
+- For a tab that is showing, iTerm2 exposes the last 1,000 lines by default. Older lines remain unknown.
 
 ## Licence
 

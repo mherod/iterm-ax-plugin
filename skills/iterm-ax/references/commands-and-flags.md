@@ -57,13 +57,16 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
 - `read [--window=REF] [--tab=REF] [--pane=pN] [--visible | --tail=N | --from-line=N --to-line=N]`:
   - Defaults to `--tail=80` (trailing 80 lines, accepts 1–5000).
   - `--visible` returns the lines on screen, worked out from where the text sits inside its scroll area. It falls back to `AXVisibleCharacterRange` when that geometry is missing, because iTerm2 reports the whole buffer there.
-  - With `--tab=REF`, the tab is shown for the read and the previous tab is put back. If the user changes tab meanwhile, the read is repeated or stopped, never mislabeled.
+  - With `--tab=REF`, a tab that is not showing is read through AppleScript without switching to it or taking focus. This applies in background mode, when macOS already allows AppleScript for iTerm2 and the tab has a single pane. The permission is checked without prompting.
+  - Otherwise the tab is shown for the read and the previous tab is put back, and a `Note` gives the reason. If the user changes tab meanwhile, the read is repeated or stopped, never mislabeled.
+  - Line numbers of a hidden tab count from the start of its scrollback. Once the tab is showing, iTerm2 exposes only its last 1,000 lines by default, so numbers from one do not carry over to the other. A very long scrollback can take iTerm2 a moment to hand over.
   - `--from-line=N` / `--to-line=N` slices a 1-based inclusive line range (bounded to at most 5,000 lines per call).
   - `--visible`, `--tail`, and `--from-line`/`--to-line` are mutually exclusive.
   - Reading a non-focused split pane (`--pane=p2`) reads its `AXTextArea` directly without changing pane focus.
 - `search QUERY [--window=REF] [--tab=REF] [--pane=pN | --all-panes] [--context=N] [--ignore-case] [--limit=N]`:
   - Searches exposed terminal text for literal `QUERY` (1–200 characters, no control characters).
   - `--all-panes` scans every split pane in the active tab; cannot combine with `--pane`.
+  - With `--tab=REF`, a hidden tab is searched without switching to it under the same conditions as `read`.
   - `--context=0..10` (default 1) includes surrounding lines; `--limit=1..200` (default 50) caps returned matches.
   - Purely read-only: never opens iTerm2's Find bar or modifies selection.
 - `scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN]`:

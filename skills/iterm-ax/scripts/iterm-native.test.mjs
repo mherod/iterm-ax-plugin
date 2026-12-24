@@ -475,7 +475,60 @@ do {
   }
 }
 
-// 11. Wrapper-to-native CLI seam check
+// 11. Reading a tab that is not showing
+do {
+  let tabs = ScriptedTabs(devices: [["/dev/ttys001"], ["/dev/ttys002", "/dev/ttys003"], ["/dev/ttys004"]], shown: "/dev/ttys002")
+  func match(
+    _ before: ScriptedTabs, _ after: ScriptedTabs? = nil, count: Int = 3, shown: Int = 2, target: Int = 1
+  ) -> HiddenTabMatch {
+    matchHiddenTab(before: before, after: after ?? before, tabCount: count, shownIndex: shown, targetIndex: target)
+  }
+  check(match(tabs) == .matched, "a hidden tab with one pane is matched")
+  check(match(tabs, target: 3) == .matched, "tabs on either side of the one showing are matched")
+  check(match(tabs, count: 2) == .differs, "a different number of tabs is never guessed at")
+  check(match(tabs, shown: 3) == .differs, "a different tab showing means the order cannot be trusted")
+  check(match(tabs, target: 2) == .differs, "the tab that is showing is left to accessibility")
+  check(match(tabs, target: 4) == .differs, "a tab past the end is not read")
+  let reordered = ScriptedTabs(devices: [["/dev/ttys004"], ["/dev/ttys002", "/dev/ttys003"], ["/dev/ttys001"]], shown: "/dev/ttys002")
+  check(match(tabs, reordered) == .differs, "tabs that moved during the read are not matched")
+  let switched = ScriptedTabs(devices: tabs.devices, shown: "/dev/ttys004")
+  check(match(tabs, switched) == .differs, "a switch during the read is not matched")
+  let onFirst = ScriptedTabs(devices: tabs.devices, shown: "/dev/ttys001")
+  check(match(onFirst, shown: 1, target: 2) == .splitPanes(2), "split panes cannot be told apart while hidden")
+  check(match(ScriptedTabs(devices: [[""], ["/dev/ttys002"]], shown: "/dev/ttys002"), count: 2) == .differs, "a tab without a terminal is not read")
+  check(match(ScriptedTabs(devices: [], shown: ""), count: 0, shown: 0, target: 0) == .differs, "an empty answer is not matched")
+
+  let list = NSAppleEventDescriptor.list()
+  for (offset, devices) in tabs.devices.enumerated() {
+    let tab = NSAppleEventDescriptor.list()
+    for (index, device) in devices.enumerated() { tab.insert(NSAppleEventDescriptor(string: device), at: index + 1) }
+    list.insert(tab, at: offset + 1)
+  }
+  check(scriptedTabs(shown: NSAppleEventDescriptor(string: "/dev/ttys002"), devices: list) == tabs, "the AppleScript answer keeps its tab and pane order")
+  check(scriptedTabs(shown: nil, devices: nil) == ScriptedTabs(devices: [], shown: ""), "a missing answer is empty")
+
+  let script = hiddenTabScript(windowId: 1001, tabIndex: 3)
+  for verb in ["activate", "launch", "reopen", "select", "write", "create", "close", "split", "delete", "keystroke"] {
+    check(script.range(of: "\\b" + verb + "\\b", options: [.regularExpression, .caseInsensitive]) == nil, "the hidden tab script never uses \(verb)")
+  }
+  check(script.range(of: "\\bset (frontmost|current|index|bounds|miniaturized|text|contents)\\b", options: .regularExpression) == nil, "the hidden tab script changes nothing")
+  check(script.components(separatedBy: "window id 1001").count > 5 && !script.contains("window 1"), "the window is addressed by id")
+  check(script.contains("text of session 1 of tab 3 of window id 1001"), "the requested tab is read")
+  check(script.hasPrefix("if application id") && script.contains("is not running then error"), "a closed iTerm2 is not opened")
+
+  check(trimScriptedText("$ make   \n\n  done \n   \n\n") == "$ make\n\n  done", "padding and the empty rows below the cursor are dropped")
+  check(trimScriptedText("\n \n") == "" && trimScriptedText("") == "", "an empty screen is empty")
+  let read = try sliceTerminalLines(rawText: trimScriptedText("one\ntwo\nthree\n\n"), visibleRange: nil, mode: .tail(2))
+  check(read.lines == ["two", "three"] && read.totalLines == 3 && read.hasOlderInBuffer, "a hidden tab is sliced like any other")
+  check(scriptedFolder("/Users/example/project") == "/Users/example/project", "the folder is kept")
+  check(scriptedFolder("") == nil && scriptedFolder("msng") == nil && scriptedFolder(nil) == nil, "an unknown folder is null")
+
+  let blocks: [HiddenReadBlock] = [.visibleOnly, .permission, .splitPanes(2), .noAnswer(-1712), .tabsDiffer]
+  check(blocks.allSatisfy { $0.note("t3").contains("t3") } && Set(blocks.map { $0.note("t3") }).count == blocks.count, "each reason names the tab and reads differently")
+  check(HiddenReadBlock.permission.note("t3").contains("tabs --processes"), "a missing permission names the remedy")
+}
+
+// 12. Wrapper-to-native CLI seam check
 let seamCases: [[String]] = __SEAM_LISTS__
 for list in seamCases {
   _ = try parseNativeArguments(list)

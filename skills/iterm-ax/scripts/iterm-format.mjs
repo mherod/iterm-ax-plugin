@@ -640,6 +640,7 @@ function renderText(compact) {
       `lines ${r.startLine}-${r.endLine} of ${r.totalLines} (${r.mode})`,
       p.cursorLine !== null ? `cursor=${p.cursorLine}` : null,
       p.scrollPosition !== null ? `scroll=${Math.round(p.scrollPosition * 100)}%` : null,
+      r.source === 'applescript' ? 'hidden tab, not switched to' : null,
     ].filter(Boolean);
     lines.push(`Terminal ${headerParts.join(' · ')}`);
     const maxTextLines = 200;
@@ -664,7 +665,7 @@ function renderText(compact) {
   } else if (compact.operation === 'search') {
     const s = compact.search;
     lines.push(
-      `Search ${JSON.stringify(s.query)} in ${compact.window.ref}/${compact.tab.ref} (${s.totalMatches} match${s.totalMatches === 1 ? '' : 'es'}${s.truncated ? `, capped at ${s.limit}` : ''}):`
+      `Search ${JSON.stringify(s.query)} in ${compact.window.ref}/${compact.tab.ref} (${s.totalMatches} match${s.totalMatches === 1 ? '' : 'es'}${s.truncated ? `, capped at ${s.limit}` : ''}${s.source === 'applescript' ? '; hidden tab, not switched to' : ''}):`
     );
     for (const entry of s.panes) {
       if (!entry.matches.length) continue;

@@ -37,8 +37,9 @@ The user is often typing in iTerm2 while a command runs, so taking focus redirec
 - **DO** record each change (`tookWindow`, `changedTab`, `changingPane`) so `handBack` can undo it. `emit` calls `handBack` on every path.
 - **DO** use `sampleDesktop` before an action, where it may stop the command, and `noteDesktop` after one, where delivered work must not be reported as a failure.
 - **DO** give refusals a `GuidedError` with the exact next step.
-- **DO** judge a new approach by whether it interrupts the user: taking the foreground, moving their focus or switching their tab. AppleScript is allowed where it avoids that, and keep it in `scripts/iterm-programs.mjs`.
-- **DON'T** let AppleScript activate or open iTerm2, or become part of a command's default behaviour. Its first use shows a macOS permission prompt, which is itself an interruption, so it stays behind a flag such as `tabs --processes`.
+- **DO** judge a new approach by whether it interrupts the user: taking the foreground, moving their focus or switching their tab. AppleScript is allowed where it avoids that. Keep it in `scripts/iterm-programs.mjs` (what is running) and `scripts/native/ITermScripting.swift` (the text of a hidden tab).
+- **DON'T** let AppleScript activate, open or change iTerm2, or cause a permission prompt the user did not expect, which is itself an interruption. Only `tabs --processes`, a flag, may show the prompt. Default behaviour checks `mayScriptITerm`, which never prompts, and falls back when the answer is no.
+- **DO** attribute AppleScript text to a tab only when AppleScript and accessibility agree on the tab count and which tab is showing, before and after the read.
 - **DO** address AppleScript windows by `id`. A position, including `repeat with w in windows`, points at a different window once the user clicks another one.
 - **DON'T** add an operation without placing it in `navigationOperations`, `layoutOperations`, `keyboardOperations` or none of them on purpose, with a `focusDecision` guard test.
 

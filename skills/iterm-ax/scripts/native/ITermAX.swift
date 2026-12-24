@@ -675,7 +675,7 @@ func resolvePaneTarget(_ panes: [PaneTargetDescriptor], ref: String) throws -> I
   }
   try require(
     ordinal <= panes.count,
-    "Pane \(ref) is out of range; \(panes.count) pane(s) exposed in the active tab")
+    "Pane \(ref) is out of range; this tab has \(panes.count) pane(s)")
   return ordinal - 1
 }
 

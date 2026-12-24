@@ -140,6 +140,7 @@ describe('compactOutput validation and projection', () => {
         window: sampleWindow,
         tab: sampleTab,
         search: {
+          source: 'accessibility',
           query: 'Error',
           ignoreCase: false,
           allPanes: false,
@@ -315,8 +316,72 @@ describe('compactOutput validation and projection', () => {
     expect(() => ok('switch-tab', { switch: sw, window: secondWindow })).toThrow('verified as main');
   });
 
+  test('a hidden tab is read without being shown, and a contradictory report is rejected', () => {
+    const hiddenTab = { ...sampleTab, index: 2, ref: 't2', active: false };
+    const hiddenPane = {
+      ...samplePane,
+      focused: null,
+      bounds: null,
+      cursorLine: null,
+      scrollPosition: null,
+      scrollBarHidden: null,
+      scrollBarSettable: false,
+      scrollable: false,
+      scrollActions: [],
+      visibleCharacterRange: null,
+      selectedTextRange: null,
+    };
+    const text = {
+      source: 'applescript',
+      mode: 'tail',
+      totalLines: 40,
+      startLine: 40,
+      endLine: 40,
+      lines: ['$ '],
+      hasOlderInBuffer: true,
+      hasNewerInBuffer: false,
+      selectedText: null,
+    };
+    const receipt = (fields = {}, read = {}) =>
+      ok('read', { tab: hiddenTab, pane: hiddenPane, ...fields, read: { ...text, ...read } });
+
+    const out = receipt();
+    expect(out.read.source).toBe('applescript');
+    expect(out.coverage.scope).toBe('hidden-tab-buffer');
+    expect(out.navigation.older.args).toContain('--tab=t2');
+    expect(out.navigation.scrollUp).toBeNull();
+    expect(formatOutput(out, 'text')).toContain('hidden tab, not switched to');
+
+    const search = ok('search', {
+      tab: hiddenTab,
+      search: {
+        source: 'applescript',
+        query: 'x',
+        ignoreCase: false,
+        allPanes: true,
+        context: 1,
+        limit: 50,
+        totalMatches: 0,
+        truncated: false,
+        panes: [{ pane: hiddenPane, totalMatches: 0, matches: [] }],
+      },
+    });
+    expect(search.coverage.scope).toBe('hidden-tab-buffer');
+    expect(formatOutput(search, 'text')).toContain('hidden tab, not switched to');
+
+    const focusReturn = { state: 'returned', returned: ['tab'], userIntervened: false };
+    expect(() => receipt({ focusReturn })).toThrow('focus was moved');
+    expect(() => receipt({ tab: sampleTab })).toThrow('tab t1 is showing');
+    expect(() => receipt({}, { source: 'accessibility' })).toThrow('tab t2 is not showing');
+    expect(() => receipt({}, { source: 'guess' })).toThrow('text source guess');
+    expect(() => receipt({}, { source: undefined })).toThrow('text source');
+    expect(() => receipt({}, { mode: 'visible' })).toThrow('no visible lines');
+    expect(() => receipt({ window: { ...sampleWindow, windowId: null } })).toThrow('no window id');
+  });
+
   test('projects handed-back focus and rejects contradictory reports', () => {
     const read = {
+      source: 'accessibility',
       mode: 'tail',
       totalLines: 1,
       startLine: 1,
@@ -341,6 +406,7 @@ describe('compactOutput validation and projection', () => {
 
   test('hides the scroll hint when there is no scrollback', () => {
     const read = {
+      source: 'accessibility',
       mode: 'tail',
       totalLines: 1,
       startLine: 1,

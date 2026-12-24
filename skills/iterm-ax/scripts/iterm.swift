@@ -1004,6 +1004,40 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
   // read
   if command.operation == "read" {
     let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
+    func emitRead(
+      tabCount: Int, paneCount: Int, tab: ITermTab, pane: [String: Any], slice: LineSliceResult,
+      selectedText: String, source: String
+    ) throws {
+      try emit([
+        "operation": "read",
+        "status": "ok",
+        "pid": pid,
+        "observedAt": nowISO(),
+        "window": window.summary(tabCount: tabCount, paneCount: paneCount),
+        "tab": tab.receipt,
+        "pane": pane,
+        "read": [
+          "source": source,
+          "mode": slice.mode,
+          "totalLines": slice.totalLines,
+          "startLine": slice.startLine,
+          "endLine": slice.endLine,
+          "lines": slice.lines,
+          "hasOlderInBuffer": slice.hasOlderInBuffer,
+          "hasNewerInBuffer": slice.hasNewerInBuffer,
+          "selectedText": selectedText.isEmpty ? NSNull() : selectedText,
+        ],
+      ])
+    }
+    if let hidden = try readHiddenTab(command, window: window, pid: pid) {
+      let slice = try sliceTerminalLines(
+        rawText: hidden.text, visibleRange: nil, mode: command.sliceMode)
+      try emitRead(
+        tabCount: hidden.tabCount, paneCount: 1, tab: hidden.tab,
+        pane: hidden.paneReceipt(lineCount: slice.totalLines), slice: slice, selectedText: "",
+        source: "applescript")
+      return 0
+    }
     try claimFocus(command, app: app, running: running, pid: pid, window: window)
     let requestedTab = try command.tabRef.map { try activateTabInWindow(window, ref: $0).tab }
     let (tabs, activeTab, captured) = try whileTabHolds(window, tab: requestedTab) {
@@ -1021,25 +1055,10 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
     let slice = try sliceTerminalLines(
       rawText: captured.rawText, visibleRange: pane.visibleRange, mode: command.sliceMode,
       visibleLines: captured.visibleLines)
-    try emit([
-      "operation": "read",
-      "status": "ok",
-      "pid": pid,
-      "observedAt": nowISO(),
-      "window": window.summary(tabCount: tabs.count, paneCount: panes.count),
-      "tab": activeTab.receipt,
-      "pane": pane.receipt(lineCount: slice.totalLines),
-      "read": [
-        "mode": slice.mode,
-        "totalLines": slice.totalLines,
-        "startLine": slice.startLine,
-        "endLine": slice.endLine,
-        "lines": slice.lines,
-        "hasOlderInBuffer": slice.hasOlderInBuffer,
-        "hasNewerInBuffer": slice.hasNewerInBuffer,
-        "selectedText": selectedText.isEmpty ? NSNull() : selectedText,
-      ],
-    ])
+    try emitRead(
+      tabCount: tabs.count, paneCount: panes.count, tab: activeTab,
+      pane: pane.receipt(lineCount: slice.totalLines), slice: slice, selectedText: selectedText,
+      source: "accessibility")
     return 0
   }
 
@@ -1047,23 +1066,37 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
   if command.operation == "search" {
     let query = command.target!
     let (_, window) = try selectWindow(app, pid: pid, ref: command.windowRef)
-    try claimFocus(command, app: app, running: running, pid: pid, window: window)
-    let requestedTab = try command.tabRef.map { try activateTabInWindow(window, ref: $0).tab }
-    let (tabs, activeTab, buffers) = try whileTabHolds(window, tab: requestedTab) {
-      let all = try discoverPanes(window)
-      try require(!all.isEmpty, "No terminal panes exposed in window \(window.ref)")
-      let targets =
-        command.allPanes ? all : [try selectActivePane(window, paneRef: command.paneRef).pane]
-      return (
-        paneCount: all.count,
-        panes: targets.map { ($0, liveAttr($0.textArea, kAXValueAttribute) as? String ?? "") }
+    let tabCount: Int
+    let paneCount: Int
+    let tab: ITermTab
+    let source: String
+    var buffers: [(receipt: (Int) -> [String: Any], text: String)] = []
+    if let hidden = try readHiddenTab(command, window: window, pid: pid) {
+      (tabCount, paneCount, tab, source) = (hidden.tabCount, 1, hidden.tab, "applescript")
+      buffers = [(hidden.paneReceipt, hidden.text)]
+    } else {
+      try claimFocus(command, app: app, running: running, pid: pid, window: window)
+      let requestedTab = try command.tabRef.map { try activateTabInWindow(window, ref: $0).tab }
+      let (tabs, activeTab, captured) = try whileTabHolds(window, tab: requestedTab) {
+        let all = try discoverPanes(window)
+        try require(!all.isEmpty, "No terminal panes exposed in window \(window.ref)")
+        let targets =
+          command.allPanes ? all : [try selectActivePane(window, paneRef: command.paneRef).pane]
+        return (
+          paneCount: all.count,
+          panes: targets.map { ($0, liveAttr($0.textArea, kAXValueAttribute) as? String ?? "") }
+        )
+      }
+      (tabCount, paneCount, tab, source) = (
+        tabs.count, captured.paneCount, activeTab, "accessibility"
       )
+      buffers = captured.panes.map { pane, text in ({ pane.receipt(lineCount: $0) }, text) }
     }
     var remaining = command.searchLimit
     var totalMatches = 0
     var truncated = false
     var paneResults: [[String: Any]] = []
-    for (pane, rawText) in buffers.panes {
+    for (paneReceipt, rawText) in buffers {
       let lines = splitTerminalLines(rawText)
       let found = searchTerminalLines(
         lines, query: query, ignoreCase: command.ignoreCase,
@@ -1072,7 +1105,7 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       if found.truncated { truncated = true }
       remaining = max(0, remaining - found.matches.count)
       paneResults.append([
-        "pane": pane.receipt(lineCount: lines.count),
+        "pane": paneReceipt(lines.count),
         "totalMatches": found.totalMatches,
         "matches": found.matches.map(\.receipt),
       ])
@@ -1083,9 +1116,10 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
       "pid": pid,
       "requested": query,
       "observedAt": nowISO(),
-      "window": window.summary(tabCount: tabs.count, paneCount: buffers.paneCount),
-      "tab": activeTab.receipt,
+      "window": window.summary(tabCount: tabCount, paneCount: paneCount),
+      "tab": tab.receipt,
       "search": [
+        "source": source,
         "query": query,
         "ignoreCase": command.ignoreCase,
         "allPanes": command.allPanes,

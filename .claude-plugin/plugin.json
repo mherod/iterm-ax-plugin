@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "iterm-ax",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Read, search and navigate iTerm2 on macOS through the accessibility API: list windows, tabs and split panes, switch tabs or panes, read and search terminal buffers, scroll history, and, when asked, open windows, tabs or splits, send text or named control keys, or prompt a coding agent running in another pane. Uses a bundled Swift helper and works in the background by default.",
   "author": {
     "name": "Matthew Herod",

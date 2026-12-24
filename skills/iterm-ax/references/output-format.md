@@ -26,6 +26,7 @@ All structured `--format=json` outputs include:
 | `windows` (for `tabs`) | `[{window, tabs}]`, with `match`, `windowCount` and `totalTabs` beside it. With `--match`, windows without a match are left out |
 | `sessions` (on each tab, for `tabs --processes`) | `[{tty, program, shellOnly, runningSeconds, cwd}]`, one per split pane, or `null` when the tab could not be matched. `program` is `null` when nothing could be read for that terminal |
 | `processes` (for `tabs --processes`) | `{status, reason?, next?}`. `status` is `ok`, `partial` or `unavailable`. The tab list is still complete, and the exit code still `0`, when it is not `ok` |
+| `read.source`, `search.source` | `accessibility` for a tab that is showing, `applescript` for a hidden tab that was read without showing it. For a hidden tab, `focused`, `bounds`, `cursorLine` and `scrollPosition` of the pane are `null`, and `coverage.scope` is `hidden-tab-buffer` |
 | `switch` (for `switch-tab`) | `{requested, attempted, changed, tabChanged, windowChanged, from, to, fromWindow, toWindow}` |
 | `created` (for `new-window`) | `{windowCountBefore, windowCountAfter}`, beside the new `window`, `tab` and `pane` |
 | `prompt` (for `prompt`) | `{from, message, outcome, boxBefore, boxAfter}`. `message` is the labelled text as sent, `outcome` is `started`, `queued` or `unconfirmed`, `boxBefore` is `empty` or `hint`, and `boxAfter` is what the prompt box showed last, or `null` if it was not showing |
@@ -34,7 +35,7 @@ All structured `--format=json` outputs include:
 | `coverage` | `{scope, complete: false, ...}` making partial/exposed buffer boundaries explicit |
 | `navigation` | Structured `{command, args}` hints for follow-up reads, tab switches, pane focus or scrolling |
 | `interaction` | Present only when `--interaction=foreground` was requested; reports activation state and `focusRestoration`, which repeats `focusReturn.state`, or is `none` when nothing had to be handed back |
-| `recovery` | Present when window-coverage or clipboard-restoration notes apply |
+| `recovery` | Present when window-coverage or clipboard-restoration notes apply, or when a hidden tab could not be read without showing it |
 
 ## Display Caps
 

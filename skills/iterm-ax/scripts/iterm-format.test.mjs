@@ -172,6 +172,7 @@ describe('formatting and ANSI stripping', () => {
           selectedTextRange: { location: 120, length: 0 },
         },
         read: {
+          source: 'accessibility',
           mode: 'tail',
           totalLines: 100,
           startLine: 99,
@@ -192,6 +193,7 @@ describe('formatting and ANSI stripping', () => {
       'Older: read --window=w:1001 --tab=t1 --pane=p1 --from-line=79 --to-line=98'
     );
     expect(rendered).not.toContain('Focus:');
+    expect(rendered).not.toContain('hidden tab');
     for (const [focusReturn, line] of [
       [
         { state: 'returned', returned: ['window', 'app'], userIntervened: false },

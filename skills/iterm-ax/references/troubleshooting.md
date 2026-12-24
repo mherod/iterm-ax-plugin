@@ -21,6 +21,9 @@ Symptom-by-symptom recovery for the `iterm-ax` helper. Inspect live iTerm2 state
 | `Running programs unavailable: macOS did not allow ...` | The tab list is still valid. Ask the user to allow the app running the assistant to control iTerm2 in System Settings → Privacy & Security → Automation. This is separate from Accessibility access. |
 | `Running programs unavailable: iTerm2 did not answer in time ...` | macOS may be showing a permission prompt. Ask the user to answer it, then rerun once. |
 | `Running programs incomplete: The tabs of ...` | A tab opened, closed or moved during the read. Rerun `tabs --processes`. |
+| `Reading ... without showing it needs macOS to allow AppleScript` | Ask the user first, then run `tabs --processes` once so macOS shows its prompt. If they refused it earlier, they can turn iTerm2 on for the app running the assistant in System Settings → Privacy & Security → Automation. |
+| `... has N split panes. It has to be showing ...` | A hidden tab's panes cannot be told apart. If the user agrees, let the read show the tab, or use `tabs --processes` to see what is running in it. |
+| `iTerm2 did not answer when asked for ... without showing it` | iTerm2 was busy or the tab has a very long scrollback. Rerun once. |
 | `N tabs match ...` on `switch-tab` | Rerun with one of the listed references, such as `switch-tab t2 --window=w:1001`. |
 | `... has no scrollback` or `no-progress` on `scroll` | The pane currently has no scrollback beyond the visible viewport. Use `read --visible` or `read --tail=80`. |
 | `send` or `send-key` stopped with `inputMayHaveBeenSent: true` | Do not replay blindly. Run `read --pane=pN --tail=40` first to inspect whether the command or key already reached the terminal. |

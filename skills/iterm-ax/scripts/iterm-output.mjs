@@ -97,6 +97,23 @@ function projectTab(value, windowRef) {
   };
 }
 
+// Accessibility reads only the tab that is showing, and AppleScript is used only to avoid
+// showing one. A receipt that says otherwise has put one tab's text under another's name.
+function projectTextSource(value, window, tab, receipt) {
+  const source = asString(value.source, 'text source');
+  requireField(['accessibility', 'applescript'].includes(source), `text source ${source}`);
+  requireField(
+    tab.active === (source === 'accessibility'),
+    `text source ${source}: tab ${tab.ref} is ${tab.active ? '' : 'not '}showing`
+  );
+  if (source === 'applescript') {
+    requireField(window.windowId !== null, 'text source applescript: no window id');
+    requireField(!receipt.focusReturn, 'text source applescript: focus was moved');
+    requireField(value.mode !== 'visible', 'text source applescript: a hidden tab has no visible lines');
+  }
+  return source;
+}
+
 function projectPane(value, windowRef, tabRef) {
   asObject(value, 'pane');
   const ref = asString(value.ref, 'pane.ref');
@@ -472,6 +489,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     const tab = projectTab(receipt.tab, window.ref);
     const pane = projectPane(receipt.pane, window.ref, tab.ref);
     const read = asObject(receipt.read, 'read');
+    const source = projectTextSource(read, window, tab, receipt);
     requireField(Array.isArray(read.lines), 'read.lines');
     const lines = read.lines.map((line) => asString(line, 'read.line'));
     const totalLines = asInt(read.totalLines, 'read.totalLines');
@@ -510,6 +528,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
       tab,
       pane,
       read: {
+        source,
         mode: asString(read.mode, 'read.mode'),
         totalLines,
         startLine,
@@ -529,7 +548,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
             : null,
       },
       coverage: {
-        scope: 'exposed-terminal-buffer',
+        scope: source === 'applescript' ? 'hidden-tab-buffer' : 'exposed-terminal-buffer',
         complete: false,
         totalExposedLines: totalLines,
         returnedLines: lines.length,
@@ -541,6 +560,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
     const window = projectWindow(receipt.window);
     const tab = projectTab(receipt.tab, window.ref);
     const search = asObject(receipt.search, 'search');
+    const source = projectTextSource(search, window, tab, receipt);
     requireField(Array.isArray(search.panes), 'search.panes');
     const panes = search.panes.map((entry) => {
       asObject(entry, 'search.paneEntry');
@@ -587,6 +607,7 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
       window,
       tab,
       search: {
+        source,
         query: asString(search.query, 'search.query'),
         ignoreCase: asBool(search.ignoreCase, 'search.ignoreCase'),
         allPanes: asBool(search.allPanes, 'search.allPanes'),
@@ -597,7 +618,12 @@ export function compactOutput(receipt, expectedOperation, requested = null) {
         panes,
       },
       coverage: {
-        scope: search.allPanes ? 'exposed-active-tab-buffers' : 'exposed-terminal-buffer',
+        scope:
+          source === 'applescript'
+            ? 'hidden-tab-buffer'
+            : search.allPanes
+              ? 'exposed-active-tab-buffers'
+              : 'exposed-terminal-buffer',
         complete: false,
         scannedPanes: panes.length,
         totalMatches: search.totalMatches,
