@@ -8,6 +8,12 @@
   "scripts": {
     "test": "bun test skills/iterm-ax/scripts",
     "check:manifests": "bun scripts/check-manifests.mjs",
-    "validate": "bun scripts/check-manifests.mjs"
+    "validate": "bun scripts/check-manifests.mjs",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3"
   }
 }
