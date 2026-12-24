@@ -24,6 +24,8 @@ All structured `--format=json` outputs include:
 | `tab` | `{index, ref, title, active, implicit, hasCloseButton, canPress, navigation}` |
 | `pane` | `{index, ref, description, cwd, focused, bounds, characterCount, lineCount?, cursorLine, selectedTextLength, scrollPosition, scrollBarHidden, scrollBarSettable, scrollable, scrollActions, visibleCharacterRange, selectedTextRange, navigation}`. `focused` is `null` when iTerm2 does not expose which pane has focus. `cursorLine` counts from 1 |
 | `windows` (for `tabs`) | `[{window, tabs}]`, with `match`, `windowCount` and `totalTabs` beside it. With `--match`, windows without a match are left out |
+| `sessions` (on each tab, for `tabs --processes`) | `[{tty, program, shellOnly, runningSeconds, cwd}]`, one per split pane, or `null` when the tab could not be matched. `program` is `null` when nothing could be read for that terminal |
+| `processes` (for `tabs --processes`) | `{status, reason?, next?}`. `status` is `ok`, `partial` or `unavailable`. The tab list is still complete, and the exit code still `0`, when it is not `ok` |
 | `switch` (for `switch-tab`) | `{requested, attempted, changed, tabChanged, windowChanged, from, to, fromWindow, toWindow}` |
 | `created` (for `new-window`) | `{windowCountBefore, windowCountAfter}`, beside the new `window`, `tab` and `pane` |
 | `prompt` (for `prompt`) | `{from, message, outcome, boxBefore, boxAfter}`. `message` is the labelled text as sent, `outcome` is `started`, `queued` or `unconfirmed`, `boxBefore` is `empty` or `hint`, and `boxAfter` is what the prompt box showed last, or `null` if it was not showing |

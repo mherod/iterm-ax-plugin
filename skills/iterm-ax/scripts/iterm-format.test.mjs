@@ -94,6 +94,9 @@ describe('parseCLI', () => {
     [['tabs', '--tab=t1'], 'tabs does not accept --tab'],
     [['tabs', '--match='], '--match requires 1 to 200 characters'],
     [['read', '--match=dev'], '--match requires tabs'],
+    [['read', '--processes'], '--processes requires tabs'],
+    [['tabs', '--processes', '--processes'], 'Specify --processes only once'],
+    [['tabs', '--processes=yes'], 'Unknown option'],
     [['windows', '--window=w1'], 'windows does not accept --window'],
     [['new-window', '--window=w1'], 'new-window does not accept --window'],
     [['new-window', '--tab=t1'], 'new-window does not accept --tab'],
@@ -254,6 +257,22 @@ describe('formatting and ANSI stripping', () => {
     expect(formatOutput(compactOutput(matched, 'tabs'), 'text')).toContain(
       '1 tab title matching "dev" (searched 3 tabs in 2 windows).'
     );
+
+    const session = { tty: 'ttys001', program: 'node', shellOnly: false, runningSeconds: 307, cwd: null };
+    const observed = compactOutput(receipt, 'tabs');
+    observed.windows[0].tabs[1].sessions = [session, { ...session, program: 'less' }];
+    const running = formatOutput({ ...observed, processes: { status: 'ok' } }, 'text');
+    expect(running).toContain('--window=w:1001\n       running node for 5m\n       running less for 5m\n');
+    expect(running).not.toContain('Running programs');
+    expect(rendered).not.toContain('running');
+
+    const partial = { status: 'partial', reason: 'The tabs of w:1002 changed', next: 'Rerun it.' };
+    expect(formatOutput({ ...observed, processes: partial }, 'text')).toContain(
+      'Running programs incomplete: The tabs of w:1002 changed.\nNext: Rerun it.'
+    );
+    expect(
+      formatOutput({ ...observed, processes: { ...partial, status: 'unavailable' } }, 'text')
+    ).toContain('Running programs unavailable:');
   });
 
   test('renders send failure with inputMayHaveBeenSent warning', () => {

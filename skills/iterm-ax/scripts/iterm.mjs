@@ -8,6 +8,7 @@ import { compactUIOutput, formatUIOutput } from './iterm-ui.mjs';
 import { acquireLock, DEFAULT_LOCK_TIMEOUT } from './iterm-lock.mjs';
 import { foregroundEvidence, nativeCommandArgs } from './iterm-interaction.mjs';
 import { createProcessRunner } from './iterm-process.mjs';
+import { attachPrograms, readPrograms } from './iterm-programs.mjs';
 import {
   ITERM_NATIVE_BUNDLE,
   captureNativeBundle,
@@ -15,7 +16,7 @@ import {
 } from './iterm-native-build.mjs';
 
 const usage =
-  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN] | prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN] | new-window | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
+  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] [--processes] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN] | prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN] | new-window | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
 
 let format = 'text';
 let requestedOperation;
@@ -43,7 +44,7 @@ try {
     throw Object.assign(error, { exitCode: 2 });
   }
 
-  const { args, interaction, lockTimeout, ui } = parsed;
+  const { args, interaction, lockTimeout, processes, ui } = parsed;
 
   if (args[0] === '--help') {
     const help = [
@@ -56,6 +57,9 @@ try {
       'Window references: w:<windowId>, w<index> (1-based) or exact unique window title.',
       'Tab references: t<index> (1-based) or exact unique tab title.',
       'tabs lists every window. switch-tab also accepts part of a title and looks in every window.',
+      'tabs --processes adds the program, running time and folder of every tab, including hidden ones,',
+      'without switching tabs or taking focus. It asks iTerm2 through AppleScript, which macOS makes',
+      'you allow once.',
       'Pane references: p<index> (1-based spatial order: top-to-bottom, then left-to-right).',
       '',
       'Background commands never take the keyboard from the window, tab or pane the user is in.',
@@ -112,6 +116,8 @@ try {
       receipt.interaction = foregroundEvidence(receipt);
     }
     receipt.coordination = { waitedMs: lease.waitedMs, timeoutSeconds: lease.timeoutSeconds };
+    const programs = processes && code === 0 ? await readPrograms(run) : null;
+    if (programs) receipt.processes = programs;
 
     if (format === 'full-json') {
       console.log(formatOutput(null, 'full-json', receipt));
@@ -123,7 +129,8 @@ try {
       reported = true;
       process.exitCode = 0;
     } else {
-      const compact = compactOutput(receipt, args[0], args[1] ?? null);
+      const observed = compactOutput(receipt, args[0], args[1] ?? null);
+      const compact = programs ? attachPrograms(observed, programs) : observed;
       const rendered = formatOutput(compact, format, receipt);
       const exitCode = code || (compact.status === 'stopped' ? 1 : 0);
       if (exitCode && format === 'text') console.error(rendered);

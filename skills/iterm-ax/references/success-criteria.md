@@ -9,6 +9,7 @@ Verification checklist for iTerm AX helper behavior and acceptance checks. See [
 - [ ] `inspect --ui` returns bounded capture-local hierarchy and capability diagnostics while omitting raw terminal buffers (`terminal-content`) and redacting `AXSecureTextField` subtrees (`secure-content`).
 - [ ] `windows`, `tabs` and `panes` return accurate deterministic references (`w:<id>`/`wN`, `tN`, spatial `pN`) including single-tab windows with hidden `AXTabGroup` (`implicit: true`).
 - [ ] `tabs` lists the tabs of every window with `--window` and `--match` filters, and `switch-tab` finds a title in any window, brings that window to main, and lists the candidates when several match.
+- [ ] `tabs --processes` names the program, running time and folder of every tab, including hidden ones, with the same app in front and the same tab showing before and after. It never reports command-line arguments, and reports nothing rather than guess when a window cannot be matched.
 - [ ] Text and keys reach only the requested split pane, including when another pane of the same tab had focus.
 - [ ] Background commands never change the window, tab or pane the user is in. Foreground commands wait for a pause, stop when the user types or clicks, and report what they handed back in `focusReturn`.
 - [ ] `switch-window`, `switch-tab` and `focus-pane` treat already-active targets as verified no-ops, handle iTerm2's `AXEnabled == false` tab `AXRadioButton` controls cleanly, and verify the post-action target before reporting success.

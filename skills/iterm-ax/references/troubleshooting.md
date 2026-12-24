@@ -18,6 +18,9 @@ Symptom-by-symptom recovery for the `iterm-ax` helper. Inspect live iTerm2 state
 | `iTerm2 became foreground` during a background command | The user switched to iTerm2 meanwhile. Read the pane before deciding what is still needed. |
 | `Pane ... did not take focus after cycling Next Pane` | The pane layout may have changed or a floating pane/sheet intercepted menu cycling. Run `panes` or `inspect --ui --filter=AXSplitGroup` to inspect the current layout. |
 | `... split panes and iTerm2 does not expose which one has focus` | The window is not iTerm2's key window. Pass `--pane=pN`. |
+| `Running programs unavailable: macOS did not allow ...` | The tab list is still valid. Ask the user to allow the app running the assistant to control iTerm2 in System Settings → Privacy & Security → Automation. This is separate from Accessibility access. |
+| `Running programs unavailable: iTerm2 did not answer in time ...` | macOS may be showing a permission prompt. Ask the user to answer it, then rerun once. |
+| `Running programs incomplete: The tabs of ...` | A tab opened, closed or moved during the read. Rerun `tabs --processes`. |
 | `N tabs match ...` on `switch-tab` | Rerun with one of the listed references, such as `switch-tab t2 --window=w:1001`. |
 | `... has no scrollback` or `no-progress` on `scroll` | The pane currently has no scrollback beyond the visible viewport. Use `read --visible` or `read --tail=80`. |
 | `send` or `send-key` stopped with `inputMayHaveBeenSent: true` | Do not replay blindly. Run `read --pane=pN --tail=40` first to inspect whether the command or key already reached the terminal. |

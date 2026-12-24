@@ -1,6 +1,6 @@
 ---
 name: iterm-ax
-description: List, inspect and navigate open iTerm2 windows, tabs and split panes, read and search exposed terminal buffers, scroll history, open new windows, tabs or split panes, send text or named control keys to a verified pane, and prompt a coding agent such as Claude Code running in one, on macOS with a bundled Swift accessibility helper. Starts in the background by default and returns concise text, short references and opt-in JSON; never closes tabs, panes or windows, never changes iTerm2 settings or profiles, and never uses Python API daemons or AppleScript.
+description: List, inspect and navigate open iTerm2 windows, tabs and split panes, read and search exposed terminal buffers, scroll history, open new windows, tabs or split panes, send text or named control keys to a verified pane, and prompt a coding agent such as Claude Code running in one, on macOS with a bundled Swift accessibility helper. Starts in the background by default and returns concise text, short references and opt-in JSON; never closes tabs, panes or windows, never changes iTerm2 settings or profiles, and never uses Python API daemons. Can also say which program is running in each tab, including hidden ones, without switching tabs.
 compatibility: macOS, iTerm2 running, Bun, Xcode Command Line Tools, Accessibility and post-event permissions (guided setup available).
 ---
 
@@ -24,6 +24,7 @@ bun "$SKILL_DIR/scripts/iterm.mjs" windows
 bun "$SKILL_DIR/scripts/iterm.mjs" tabs
 bun "$SKILL_DIR/scripts/iterm.mjs" tabs --window='w:1001'
 bun "$SKILL_DIR/scripts/iterm.mjs" tabs --match='dev server'
+bun "$SKILL_DIR/scripts/iterm.mjs" tabs --processes
 bun "$SKILL_DIR/scripts/iterm.mjs" panes
 bun "$SKILL_DIR/scripts/iterm.mjs" panes --window='w:1001' --tab=t2
 bun "$SKILL_DIR/scripts/iterm.mjs" switch-window 'w:1001'
@@ -54,6 +55,7 @@ These are alternatives, not a batch.
 - **Sharing iTerm2 with the user:** The user may be typing in iTerm2 while you work. Reading a pane that is showing, listing, and reading other windows never affect them. Background mode refuses anything that would take the keyboard from the window, tab or pane they are in. Foreground mode waits for a pause in typing, borrows focus, stops as soon as they type or click, and hands focus back. **DON'T** loop on a command that stopped because the user was busy: tell them what you need and wait.
 - **What needs iTerm2 in front:** `new-window`, `new-tab`, `split`, `--allow-clipboard`, and `focus-pane`, `send`, `send-key` or `prompt` to a split pane that does not already have focus. iTerm2 disables those controls while another app is active, so in background mode they stop before doing anything.
 - **Finding tabs:** `tabs` lists every tab in every window. `switch-tab` takes `tN` or a title, and finds the title in any window. Tabs that are not showing expose only their title, so read one with `read --window=REF --tab=tN` to see its content; the tab that was showing is put back.
+- **What is running in a tab:** Use `tabs --processes` instead of switching or reading. It gives the program in front, how long it has run and its folder for every tab, hidden ones included, without switching tabs or taking focus. It asks iTerm2 through AppleScript, so the first use can show a macOS permission prompt: tell the user before running it for the first time. If it reports `unavailable`, pass on its `Next` line and **DON'T** retry in a loop.
 - **References & scoping:** Use observed references from `windows`, `tabs` and `panes`: `w:<windowId>` (or `w1`), `t1`..`tN`, and spatial `p1`..`pN` (top-to-bottom, left-to-right). Prefer `w:<windowId>`: `w1`, `w2` change order whenever the user clicks another window. Reading a different split pane (`--pane=p2`) does not require changing focus. Pass `--pane` when a window has several split panes.
 - **Output & slicing:** Defaults to concise plain text with terminal escapes stripped, line numbers, observed `cwd`, cursor line and continuation hints (`Older`, `Newer`, `Scroll up`). Use `--visible`, `--tail=N` (1–5000), `--from-line=N --to-line=N`, `--format=json`, or `--format=full-json`.
 - **Clipboard opt-in:** `send` posts Unicode keyboard events without touching the clipboard by default. Pass `--allow-clipboard` only when explicitly permitted to use guarded temporary clipboard paste (`Edit → Paste`) with best-effort restore.

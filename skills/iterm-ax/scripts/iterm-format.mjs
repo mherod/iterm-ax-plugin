@@ -1,6 +1,7 @@
 // Pure CLI parsing and output rendering. Plain text treats all UI/terminal strings as untrusted.
 
 import { foregroundCommands } from './iterm-interaction.mjs';
+import { describeSession } from './iterm-programs.mjs';
 import { compactUIObservation, formatUIObservation } from './iterm-ui.mjs';
 
 const formats = new Set(['text', 'json', 'full-json']);
@@ -128,6 +129,7 @@ export function parseCLI(argv) {
   let interaction = 'background',
     interactionSeen = false;
   let lockTimeout, windowRef, tabRef, paneRef, match;
+  let processes = false;
   let visible = false,
     tail,
     fromLine,
@@ -200,6 +202,11 @@ export function parseCLI(argv) {
       if (argument.startsWith('--match=')) {
         if (match !== undefined) throw usageError('Specify --match only once');
         match = validRef(argument.slice('--match='.length), '--match');
+        continue;
+      }
+      if (argument === '--processes') {
+        if (processes) throw usageError('Specify --processes only once');
+        processes = true;
         continue;
       }
       if (argument === '--ui') {
@@ -330,6 +337,7 @@ export function parseCLI(argv) {
       throw usageError('--ui, --filter and --depth require inspect --ui');
 
     if (match !== undefined && op !== 'tabs') throw usageError('--match requires tabs');
+    if (processes && op !== 'tabs') throw usageError('--processes requires tabs');
     const windowless = ['permissions', 'windows', 'switch-window', 'new-window'];
     if (windowRef !== undefined && windowless.includes(op))
       throw usageError(`${op} does not accept --window`);
@@ -410,6 +418,7 @@ export function parseCLI(argv) {
     ...(tabRef !== undefined ? { tabRef } : {}),
     ...(paneRef !== undefined ? { paneRef } : {}),
     ...(match !== undefined ? { match } : {}),
+    ...(processes ? { processes } : {}),
     ...(visible ? { visible } : {}),
     ...(tail !== undefined ? { tail } : {}),
     ...(fromLine !== undefined ? { fromLine } : {}),
@@ -575,7 +584,13 @@ function renderText(compact) {
         lines.push(
           `- ${t.active ? '*' : ' '}${t.ref}  ${short(t.title || '(untitled)', 80)}${t.implicit ? '  [only tab]' : ''} · ${formatNavCommand(t.active ? t.navigation.read : t.navigation.switch)}`
         );
+        for (const session of t.sessions ?? []) lines.push(`       ${short(describeSession(session))}`);
       }
+    }
+    if (compact.processes?.reason) {
+      const label = compact.processes.status === 'partial' ? 'incomplete' : 'unavailable';
+      lines.push(`Running programs ${label}: ${inline(compact.processes.reason)}.`);
+      lines.push(`Next: ${compact.processes.next}`);
     }
   } else if (compact.operation === 'panes') {
     lines.push(

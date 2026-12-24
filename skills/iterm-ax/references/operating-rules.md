@@ -8,7 +8,7 @@ Detailed DO/DON'T/Check invariants and failure-handling semantics for the iTerm 
 
 **DO** verify effective iTerm2 AX access separately from `AXIsProcessTrusted()`. **Check:** the helper probes `AXRole`, `AXChildren` and `AXWindows` on the single running `com.googlecode.iterm2` application with a 1-second timeout; failed reads preserve their exact AX error code and prevent any command input.
 
-**DO** stay strictly within the verified command surface. **DON'T** close tabs, panes or windows, modify iTerm2 preferences/profiles/triggers, touch Password Manager, enable Python API/AppleScript, or send arbitrary keycodes or coordinate clicks. **Check:** only `permissions`, `inspect`, `windows`, `tabs`, `panes`, `switch-window`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-window`, `new-tab` and `split` exist.
+**DO** stay strictly within the verified command surface. **DON'T** close tabs, panes or windows, modify iTerm2 preferences/profiles/triggers, touch Password Manager, enable the Python API, run your own AppleScript against iTerm2, or send arbitrary keycodes or coordinate clicks. The one AppleScript query the helper contains is read-only and runs only for `tabs --processes`. **Check:** only `permissions`, `inspect`, `windows`, `tabs`, `panes`, `switch-window`, `switch-tab`, `focus-pane`, `read`, `search`, `scroll`, `send`, `send-key`, `prompt`, `new-window`, `new-tab` and `split` exist.
 
 **DO** confirm destination and exact text/key with the user before `send`, `send-key`, `prompt`, `new-window`, `new-tab` or `split`, unless already stated in the request. **DON'T** replay a stopped input when `inputMayHaveBeenSent` is true or unknown. **Check:** read the target pane first before deciding on any retry.
 

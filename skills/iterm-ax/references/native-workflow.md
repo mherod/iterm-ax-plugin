@@ -1,6 +1,6 @@
 # Swift Native Implementation
 
-The Bun wrapper compiles the explicit Swift source bundle declared in `scripts/iterm-native-build.mjs` using `/usr/bin/xcrun swiftc` with `AppKit` and `ApplicationServices`, ad-hoc signs it with `/usr/bin/codesign`, and caches the executable under `~/.cache/iterm-ax/<sha256>/iterm`. No npm dependencies, Python API daemons, AppleScript or tmux sessions are required.
+The Bun wrapper compiles the explicit Swift source bundle declared in `scripts/iterm-native-build.mjs` using `/usr/bin/xcrun swiftc` with `AppKit` and `ApplicationServices`, ad-hoc signs it with `/usr/bin/codesign`, and caches the executable under `~/.cache/iterm-ax/<sha256>/iterm`. No npm dependencies, Python API daemons or tmux sessions are required. AppleScript is used only by `tabs --processes`, in `scripts/iterm-programs.mjs`, outside the Swift helper.
 
 ## Source Layout
 
