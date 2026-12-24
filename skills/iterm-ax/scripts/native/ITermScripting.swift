@@ -96,7 +96,7 @@ enum ScriptingBlock: Equatable {
         "\(name) is sent differently depending on the program, which iTerm2 does not reveal for \(target) unless it is showing."
     case .textInBox:
       return
-        "The prompt box in \(target) already holds text. Whether that is a greyed-out suggestion or the user's draft shows only while the tab is showing."
+        "The prompt box in \(target) already holds text and its tab is showing, so the user may be typing there. By its id, a greyed-out suggestion cannot be told from their draft."
     case .noAnswer(let code):
       return
         "iTerm2 did not answer when asked for \(target) without showing it (AppleScript error \(code))."
@@ -120,8 +120,9 @@ struct PaneNotReached: GuidedError {
     switch block {
     case .permission: return "Ask the user before running tabs --processes."
     case .visibleOnly: return "Rerun without --visible, or with --tail=N."
-    case .key, .textInBox:
+    case .key:
       return "If the user agrees, switch to its tab with switch-tab, run panes and use its pN reference."
+    case .textInBox: return "Run panes for that tab, then rerun with the pane's pN reference."
     default: return "Rerun the same command. If it stops again, run tabs --processes."
     }
   }
@@ -583,7 +584,8 @@ struct ScriptedWriter {
   }
 
   // Throws ScriptFailure, after which another attempt is safe, only when nothing was sent.
-  func write(_ pieces: [String]) throws {
+  // Undoing goes ahead even when interrupted, so that no stray character is left in a draft.
+  func write(_ pieces: [String], undoing: Bool = false) throws {
     if !inputMayHaveBeenSent, inUse {
       let started = ProcessInfo.processInfo.systemUptime
       try waitForPause(
@@ -600,7 +602,7 @@ struct ScriptedWriter {
     }
     // A few at a time, so that an interruption or broadcasting stops the rest.
     for start in stride(from: 0, to: pieces.count, by: 8) {
-      try require(!interrupted, "Interrupted; no further input was sent")
+      try require(undoing || !interrupted, "Interrupted; no further input was sent")
       let batch = pieces[start..<min(start + 8, pieces.count)]
       let list = NSAppleEventDescriptor.list()
       for (offset, piece) in batch.enumerated() { list.insert(scriptText(piece), at: offset + 1) }
@@ -656,9 +658,11 @@ func sendWithoutShowing(_ command: NativeCommand, app: AXUIElement, pid: pid_t) 
       let delivery = try deliverPrompt(
         message,
         to: PromptPane(
-          ref: writer.ref, seesCursor: false, lag: 2, read: box,
+          ref: writer.ref, seesCursor: false, hidden: !target.tab.active, lag: 2, read: box,
           type: { try writer.write(scriptedPieces($0, newline: promptNewline.character)) },
-          backspace: { try writer.write([namedTerminalKeys["backspace"]!.character]) },
+          backspace: {
+            try writer.write([namedTerminalKeys["backspace"]!.character], undoing: true)
+          },
           submit: { try writer.write(["\r"]) }))
       promptReceipt = [
         "from": sender, "message": message, "outcome": delivery.outcome.rawValue,

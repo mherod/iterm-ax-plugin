@@ -493,6 +493,88 @@ do {
   check(sighting(sent, ["❯ the user types"]) == .unclear, "new typing in the box settles nothing")
   check(sightPrompt(rawText: "", box: nil, message: message, earlierCopies: 0) == .unclear, "no box settles nothing")
 
+  // Delivery against a simulated agent, whose box can be read without its cursor.
+  final class FakeAgent {
+    var typed: [Character]
+    var cursor: Int
+    var suggestion = ""
+    var takesTyping = true
+    var asksWhenTyped = false
+    var userAdds = ""
+    var asking = false
+    var log: [String] = []
+    var transcript = ["⏺ ready"]
+    let rule = String(repeating: "─", count: 20)
+
+    init(_ text: String = "", cursor: Int? = nil) {
+      typed = Array(text)
+      self.cursor = cursor ?? text.count
+    }
+    var text: String { String(typed) }
+    var screen: String {
+      if asking { return (transcript + [rule, " Allow this?", " ❯ 1. Yes", "   2. No"]).joined(separator: "\n") }
+      let shown = (typed.isEmpty ? suggestion : text).replacingOccurrences(of: "\n", with: "\n  ")
+      return (transcript + [rule, "❯ " + shown, rule, "  status (example)"]).joined(separator: "\n")
+    }
+    func insert(_ value: String) {
+      typed.insert(contentsOf: Array(value), at: cursor)
+      cursor += value.count
+    }
+    func pane(seesCursor: Bool = false, hidden: Bool = true) -> PromptPane {
+      PromptPane(
+        ref: "p:PANE-0001", seesCursor: seesCursor, hidden: hidden, lag: 0,
+        read: { (self.screen, findPromptBoxWithoutCursor(rawText: self.screen)) },
+        type: {
+          self.log.append("type")
+          if self.takesTyping { self.insert($0 + self.userAdds) }
+          self.asking = self.asksWhenTyped
+        },
+        backspace: {
+          self.log.append("backspace")
+          guard self.takesTyping, self.cursor > 0 else { return }
+          self.cursor -= 1
+          self.typed.remove(at: self.cursor)
+        },
+        submit: {
+          self.log.append("submit")
+          self.transcript.append("❯ " + self.text.replacingOccurrences(of: "\n", with: "\n  "))
+          (self.typed, self.cursor) = ([], 0)
+        })
+    }
+    func refusal(seesCursor: Bool = false, hidden: Bool = true, _ message: String) -> Error? {
+      do { _ = try deliverPrompt(message, to: pane(seesCursor: seesCursor, hidden: hidden)); return nil }
+      catch { return error }
+    }
+  }
+  for suggestion in ["", "Try \"fix the tests\""] {
+    let agent = FakeAgent()
+    agent.suggestion = suggestion
+    let delivery = try deliverPrompt(message, to: agent.pane())
+    check(delivery.outcome == .started && delivery.boxBefore == (suggestion.isEmpty ? "empty" : "hint"), "a hidden agent takes the message over its suggestion")
+    check(agent.log == ["type", "type", "submit"], "one character goes first and Return is pressed once")
+  }
+  for cursor in [0, 6, 21] {
+    let agent = FakeAgent("check the tests\nplease", cursor: cursor)
+    let refusal = agent.refusal(message) as? DraftInPromptBox
+    check(refusal?.tested == true && refusal!.description.contains("taken back out"), "a hidden draft is recognised wherever its cursor is")
+    check(agent.text == "check the tests\nplease" && agent.cursor == cursor && agent.log == ["type", "backspace"], "a hidden draft is left as it was")
+  }
+  let vim = FakeAgent("check the tests")
+  vim.takesTyping = false
+  check(vim.refusal(message) is PromptBoxNotTyping && vim.text == "check the tests" && vim.log == ["type", "backspace"], "a box that ignores typing is left alone")
+  let showing = FakeAgent("check the tests")
+  check((showing.refusal(hidden: false, message) as? NeedsShowing)?.block == .textInBox && showing.log.isEmpty, "nothing is tested where the user may be typing")
+  let bracket = FakeAgent("[")
+  check((bracket.refusal(message) as? DraftInPromptBox)?.tested == false && bracket.log.isEmpty, "a draft equal to the first character is not taken for it")
+  let interrupted = FakeAgent()
+  interrupted.asksWhenTyped = true
+  check(interrupted.refusal(message) is PromptNotShown && !interrupted.log.contains("submit"), "a question that appears is not answered")
+  let shared = FakeAgent()
+  shared.suggestion = "Try \"fix the tests\""
+  shared.userAdds = "x"
+  check(shared.refusal(seesCursor: true, hidden: false, message) is PromptNotShown && shared.log == ["type"], "a backspace never removes what the user typed")
+  typedCharacterCount = 0
+
   check(labelledPrompt("/clear", from: defaultPromptSender).hasPrefix("[Automated message from another agent"), "text is never run as an agent command")
   check(try validatePromptText("  keep me \n") == "keep me", "surrounding whitespace removed")
   for bad in ["", " \n ", "a\tb", "bell\u{7}"] {

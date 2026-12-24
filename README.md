@@ -130,7 +130,7 @@ bun $I read --pane=p:EXAMPLE-PANE-ID --tail=40
 bun $I send --pane=p:EXAMPLE-PANE-ID --text='git status' --submit
 ```
 
-`prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It types only into an empty prompt box, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words.
+`prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It sends only from a prompt box without a draft, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words. In a hidden tab it cannot see whether text in the box is Claude Code's greyed-out suggestion or your draft, so it types one character to find out. If it is your draft, it takes the character back out and stops.
 
 `wait` returns when a pane needs attention: a command is back at its shell prompt, Claude Code stopped working, or Claude Code asks a question. It never switches tabs or takes focus, and other commands can run while it waits. It exits with 0 only when the pane is free, so this reads the result only after the build ends:
 
@@ -204,7 +204,7 @@ Pull requests are welcome. Before opening one, run `bun run test` and `bun run v
 - Typing into a split pane you are not in, without moving your focus, needs AppleScript permission and its `p:<id>`. With a `p1` style reference the helper needs `--interaction=foreground` and holds focus for a moment.
 - `prompt` recognises the Claude Code prompt box. With other agents it stops without typing; use `send` for those.
 - `wait` recognises shell prompts and Claude Code, and needs AppleScript permission. Programs such as `ssh`, `tmux` and other agents count as running until they exit. It tells you that a command ended, not whether it worked.
-- Accessibility exposes only the title of a tab that is not showing, so using one without showing it needs AppleScript permission. `--visible`, `scroll`, and the arrow, Home, End, Page and Delete keys always need the tab to be showing. So does `prompt` when the prompt box shows a greyed-out suggestion, which cannot be told from your draft while hidden.
+- Accessibility exposes only the title of a tab that is not showing, so using one without showing it needs AppleScript permission. `--visible`, `scroll`, and the arrow, Home, End, Page and Delete keys always need the tab to be showing.
 - Input for a pane that is not showing is withheld while iTerm2 is set to broadcast typing to several panes in that window.
 - For a tab that is showing, iTerm2 exposes the last 1,000 lines by default. Older lines remain unknown.
 

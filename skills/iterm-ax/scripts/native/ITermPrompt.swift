@@ -32,11 +32,21 @@ struct NoPromptBox: GuidedError {
 }
 
 struct DraftInPromptBox: GuidedError {
+  var tested = false
   var description: String {
-    "The prompt box already holds text, which may be the user's draft. It was left as it was and nothing was submitted"
+    "The prompt box already holds text, which may be the user's draft. \(tested ? "One character was typed to find out and taken back out, so the text is" : "It was left") as it was and nothing was submitted"
   }
   var next: String {
     "Ask the user to send or clear their draft, or rerun once the prompt box is empty."
+  }
+}
+
+struct PromptBoxNotTyping: GuidedError {
+  var description: String {
+    "The prompt box did not change when one character was typed, so it was taken back out and nothing was submitted. Claude Code may be in vim's normal mode, where letters are commands"
+  }
+  var next: String {
+    "Read the pane, then ask the user to make the prompt box ready for typing. Do not send keys to change its mode."
   }
 }
 
@@ -151,7 +161,8 @@ func findPromptBox(rawText: String, cursorLine: Int, cursorOffset: Int?) -> Prom
 // AppleScript gives the text of a pane but not its cursor, so this accepts only the last thing
 // on screen, with room for the agent's status lines under it: a box further up is left over
 // from earlier, and a question below the box would take the input.
-// Without the cursor a hint and a draft are the same, and callers must treat any text as both.
+// Without the cursor a hint and a draft look the same, so any text may be either until one
+// typed character settles it.
 func findPromptBoxWithoutCursor(rawText: String) -> PromptBox? {
   let lines = rawText.components(separatedBy: "\n")
   guard let below = lines.lastIndex(where: isPromptRule), lines.count - below <= 11,
@@ -244,6 +255,8 @@ struct PromptDelivery {
 struct PromptPane {
   let ref: String
   let seesCursor: Bool
+  // The tab is not showing, so the user cannot be typing in the box.
+  var hidden = false
   // How far the text that can be read may trail what the agent has drawn.
   let lag: TimeInterval
   let read: () -> (rawText: String, box: PromptBox?)
@@ -267,7 +280,8 @@ func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDeliv
     return seen.box != nil
   }
   guard let before = seen.box else { throw NoPromptBox(pane: pane.ref, seesCursor: pane.seesCursor) }
-  if !pane.seesCursor, !before.text.isEmpty { throw NeedsShowing(block: .textInBox) }
+  let draft = agentText(before.text)
+  if !pane.seesCursor, !pane.hidden, !draft.isEmpty { throw NeedsShowing(block: .textInBox) }
   if before.holdsDraft { throw DraftInPromptBox() }
   let earlierCopies = submittedCopies(rawText: seen.rawText, box: before, message: message).count
 
@@ -275,19 +289,34 @@ func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDeliv
   // suggestion or start a new line instead of submitting.
   var remaining = Substring(message + " ")
   if before.mayBeHint || !pane.seesCursor {
-    // A hint disappears at the first character. A draft moves along, so take it back out.
+    // A hint disappears at the first character. A draft takes it in, so take it back out.
     // Without the cursor, this also proves that the box is what receives the input.
     let first = String(remaining.removeFirst())
+    if draft == first { throw DraftInPromptBox() }
     try pane.type(first)
-    if !shows(first, within: 1) {
-      let draft = agentText(before.text)
-      guard seen.box.map({ agentText($0.text) == first + draft }) == true else {
-        throw PromptNotShown()
-      }
+    var shown: String?
+    var changed: Date?
+    _ = waitUntil(1 + pane.lag) {
+      seen = pane.read()
+      let now = seen.box.map { agentText($0.text) }
+      if now != shown { changed = nil }
+      shown = now
+      if now == first { return true }
+      // Other new text means a draft, once it is not a screen caught halfway through drawing.
+      guard now != nil, now != draft else { return false }
+      if changed == nil { changed = Date() }
+      return Date().timeIntervalSince(changed!) >= 0.3
+    }
+    if shown != first {
+      // While the tab is showing, anything unexpected may be the user's typing, which a
+      // backspace would damage. While it is hidden, a backspace undoes exactly one character
+      // even if it was typed out of sight or taken as a command.
+      guard pane.hidden || shown == first + draft else { throw PromptNotShown() }
       try pane.backspace()
       guard shows(draft, within: 1) else { throw PromptNotShown() }
       typedCharacterCount = 0
-      throw DraftInPromptBox()
+      if shown == draft { throw PromptBoxNotTyping() }
+      throw DraftInPromptBox(tested: true)
     }
   }
   try pane.type(String(remaining))

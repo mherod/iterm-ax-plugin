@@ -64,7 +64,7 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
 - **`--tab=REF`** for a hidden tab works the same way in background mode. A tab with one pane needs nothing more and is reported as `p1`. For split panes, `read` and `search` take the pane in use in that tab, `search --all-panes` takes all of them, and input stops until you name one.
 - A `--tab` command is done by showing the tab for a moment instead, with a `Note` saying why, when AppleScript is not allowed or does not answer, when `--pane=pN` names one of several hidden panes, and for the cases below.
 - **Keys:** `enter`, `tab`, `escape`, `backspace`, `space` and `ctrl-*` are sent. `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `page-up` and `page-down` are not, because what they send depends on the program and AppleScript does not say.
-- **Prompts:** the prompt box must be completely empty. A greyed-out suggestion, which a newly started agent shows, cannot be told from a draft without the cursor.
+- **Prompts:** a greyed-out suggestion, which a newly started agent shows, looks the same as a draft without the cursor. In a hidden tab, one typed character settles it: a suggestion disappears and the message follows, while a draft gets the character taken back out and the command stops. With `p:<id>` in a tab that is showing, any text in the box stops the command before typing, because the user may be typing there. Use the pane's `pN` reference instead.
 - **Broadcasting:** input is withheld if iTerm2 is set to send typing in that window to several panes at once (`Shell → Broadcast Input`), because the text would reach the others too.
 - Nothing is sent a second time. If iTerm2 stops answering partway, the command stops with `inputMayHaveBeenSent: true`.
 
@@ -123,8 +123,8 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
   - Sends one key from the strict allowlist: `enter`, `tab`, `escape`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `page-up`, `page-down`, `ctrl-c`, `ctrl-d`, `ctrl-z`, `ctrl-l`, `ctrl-a`, `ctrl-e`, `ctrl-u`, `ctrl-k`, `ctrl-w`, `ctrl-r`.
 - `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN|p:ID]`: gives a message to a coding agent running in the pane.
   - Types only when the pane shows a Claude Code prompt box (a `❯` line between two rules) that holds the cursor and no draft. A question, a permission request, a shell or another agent stops it with nothing typed.
-  - In a pane that is not showing, the box must be empty and the last thing on screen. One character is typed and seen in the box before the rest.
-  - Hints such as `Try "..."` look like typed text but leave the cursor in front of them. If the text turns out to be a draft with the cursor moved to its start, the one character typed is removed and the command stops.
+  - In a pane that is not showing, the box must be the last thing on screen. One character is typed and seen in the box before the rest.
+  - Hints such as `Try "..."` look like typed text but leave the cursor in front of them. If the text turns out to be a draft, the one character typed is removed, wherever the cursor was, and the command stops. It also stops if the box ignores the character, as in vim's normal mode.
   - Sends `[Automated message from NAME via iterm-ax, not typed by the user] TEXT`. `NAME` defaults to `another agent` and takes up to 60 characters without brackets. The label also stops text such as `/clear` or `!ls` from running as a command. When the user asks for one of those, use `send` without `--submit`, read the prompt box, then `send-key enter`.
   - Accepts 1–4000 characters. Newlines stay inside the message. Tabs are rejected, because agents treat them as a command.
   - Presses Return once, after the prompt box shows the whole message and nothing else. It never presses it again.

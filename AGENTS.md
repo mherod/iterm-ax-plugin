@@ -53,7 +53,8 @@ The user is often typing in iTerm2 while a command runs, so taking focus redirec
 `scripts/native/ITermPrompt.swift` recognises the Claude Code prompt box: a rule, a `❯` line, indented continuation lines and another rule, with the terminal cursor inside.
 
 - **DON'T** treat `❯` as proof of a prompt box. Questions and permission requests mark the selected answer with it and also hold the cursor, so Return there answers for the user. Refuse whenever the shape does not match exactly.
-- **DON'T** tell a hint from a draft by its words. The text looks the same through accessibility; only the cursor position (`AXSelectedTextRange`) differs. AppleScript gives no cursor, so a hidden box must be empty.
+- **DON'T** tell a hint from a draft by its words. The text looks the same through accessibility; only the cursor position (`AXSelectedTextRange`) differs. AppleScript gives no cursor, so in a hidden tab `deliverPrompt` types one character: a hint is replaced by it, a draft takes it in and gets it back out with one backspace.
+- **DON'T** test a box that way, or press backspace after an unexpected change, while its tab is showing. The user may be typing there, and the backspace would remove their character.
 - **DON'T** compare the transcript with the message exactly. It is rendered as Markdown, so `submittedCopies` compares letters and digits.
 - **DO** use ctrl-j (`promptNewline`) for a new line. Return submits.
 - **DO** support another agent by adding its observed prompt box beside this one, with guard tests for its questions as well as its empty, hint and draft states.

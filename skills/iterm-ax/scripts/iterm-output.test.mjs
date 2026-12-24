@@ -354,17 +354,22 @@ describe('compactOutput validation and projection', () => {
       expect(text).toContain(meaning);
     });
 
-    test('reaches a hidden tab only through an empty prompt box', () => {
-      const hidden = (boxBefore) =>
+    test('types over a suggestion by pane id only while its tab is hidden', () => {
+      const scriptedPrompt = (boxBefore, tab = hiddenTab) =>
         ok('prompt', {
-          tab: hiddenTab,
+          tab,
           pane: byId(1),
           inputMayHaveBeenSent: true,
           delivery: { ...scripted, submit: true },
           prompt: { ...prompt, boxBefore },
         });
-      expect(formatOutput(hidden('empty'), 'text')).toContain('The tab is hidden and was not switched to.');
-      expect(() => hidden('hint')).toThrow('typed over existing text');
+      for (const box of ['empty', 'hint'])
+        expect(formatOutput(scriptedPrompt(box), 'text')).toContain(
+          'The tab is hidden and was not switched to.'
+        );
+      expect(scriptedPrompt('empty', sampleTab).prompt.boxBefore).toBe('empty');
+      expect(() => scriptedPrompt('hint', sampleTab)).toThrow('typed over existing text');
+      expect(() => scriptedPrompt('draft')).toThrow('typed over existing text');
       expect(receipt({ boxBefore: 'hint' }).prompt.boxBefore).toBe('hint');
     });
 

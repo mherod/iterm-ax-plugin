@@ -237,7 +237,7 @@ function projectTyped(value) {
 const visibleText = (value) => value.replace(/[\s\0\ufe0f]/g, '');
 
 // Checks the helper's account of a prompt against the text it says it saw.
-function projectPrompt(value, delivery) {
+function projectPrompt(value, delivery, tab) {
   asObject(value, 'prompt');
   const from = asString(value.from, 'prompt.from');
   const message = asString(value.message, 'prompt.message');
@@ -245,9 +245,11 @@ function projectPrompt(value, delivery) {
   const boxBefore = asString(value.boxBefore, 'prompt.boxBefore');
   const boxAfter = asString(value.boxAfter, 'prompt.boxAfter', true);
   requireField(['started', 'queued', 'unconfirmed'].includes(outcome), 'prompt.outcome');
-  // AppleScript does not show the cursor, so a hint there could be the user's draft.
+  // AppleScript does not show the cursor. Text in a box is tested by typing only while its tab
+  // is hidden, because the user could be typing in one that is showing.
   requireField(
-    boxBefore === 'empty' || (boxBefore === 'hint' && delivery.method !== 'applescript'),
+    boxBefore === 'empty' ||
+      (boxBefore === 'hint' && (delivery.method !== 'applescript' || !tab.active)),
     'prompt was typed over existing text'
   );
   requireField(delivery.submit === true, 'prompt was not submitted');
@@ -826,7 +828,7 @@ export function compactOutput(receipt, expectedOperation, requested = null, aske
       window,
       tab,
       pane,
-      ...(operation === 'prompt' ? { prompt: projectPrompt(receipt.prompt, delivery) } : {}),
+      ...(operation === 'prompt' ? { prompt: projectPrompt(receipt.prompt, delivery, tab) } : {}),
       inputMayHaveBeenSent: asBool(receipt.inputMayHaveBeenSent, 'inputMayHaveBeenSent'),
       ...(receipt.clipboardRestoration
         ? { clipboardRestoration: asString(receipt.clipboardRestoration, 'clipboardRestoration') }
