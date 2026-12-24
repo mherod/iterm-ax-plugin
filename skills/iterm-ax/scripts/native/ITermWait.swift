@@ -124,14 +124,22 @@ func terminalState(_ path: String) -> TerminalState? {
 
 // MARK: - An agent
 
-// Only what Claude Code was seen to show: a rule, then numbered answers with ❯ on one. A
-// message in the transcript can look the same, but has no rule above it or a reply below it.
+// Only what Claude Code was seen to show: a rule, then answers with ❯ on one. They are
+// numbered, except when it asks whether to trust a folder, which shows an indented ❯ and says
+// how to cancel. A message in the transcript can look like the first, but has no rule above it
+// or a reply below it, and starts at the edge, unlike the second.
 func showsAgentQuestion(_ rawText: String) -> Bool {
   let lines = rawText.components(separatedBy: "\n").suffix(60)
-  guard
-    let selected = lines.lastIndex(where: {
-      shownText($0[...]).range(of: "^❯\\s+[0-9]+\\.\\s", options: .regularExpression) != nil
-    }), let rule = lines[..<selected].lastIndex(where: isPromptRule)
+  func isAnswer(_ index: Int) -> Bool {
+    let text = shownText(lines[index][...])
+    if text.range(of: "^❯\\s+[0-9]+\\.\\s", options: .regularExpression) != nil { return true }
+    guard text.hasPrefix("❯ "), lines[index].first == " " else { return false }
+    // A narrow pane can wrap the hint.
+    return lines[index...].map { shownText($0[...]) }.joined(separator: " ").lowercased()
+      .contains("esc to cancel")
+  }
+  guard let selected = lines.indices.last(where: isAnswer),
+    let rule = lines[..<selected].lastIndex(where: isPromptRule)
   else { return false }
   return !lines[rule...].contains { shownText($0[...]).hasPrefix("⏺") }
 }

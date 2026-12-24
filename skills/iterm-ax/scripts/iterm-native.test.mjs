@@ -627,6 +627,11 @@ do {
   check(judgeAgentScreen(screen([rule, "❯", rule, "  Allow this?", "  ❯ 1. Yes"])) == .question, "a question under the box takes the input")
   check(judgeAgentScreen(screen([rule, "❯ 1. do this", "  2. then that", "", "⏺ Working on it"])) == nil, "a message in the transcript is not a question")
   check(judgeAgentScreen(screen(["❯ 1. do this", "  2. then that"])) == nil, "nothing is a question without a rule above it")
+  let trust = [rule, " Trust this folder?", "", " /Users/example/project", "", " ❯ No, exit", "   Yes, I trust this folder", ""]
+  check(judgeAgentScreen(screen(trust + [" enter to confirm · esc to cancel"])) == .question, "answers without numbers are a question")
+  check(judgeAgentScreen(screen(trust + [" enter to confirm · esc to", " cancel"])) == .question, "a hint can wrap in a narrow pane")
+  check(judgeAgentScreen(screen(trust)) == nil, "answers without numbers or a way to cancel are not recognised")
+  check(judgeAgentScreen(screen([rule, "❯ No, exit", "", " esc to cancel"])) == nil, "a message at the edge is not an answer")
   check(judgeAgentScreen("$ make\nbuilding") == nil && judgeAgentScreen("") == nil, "other programs are not recognised")
 
   func judged(prompt: Bool = false, shell: Bool = false, drawing: Bool = false, _ text: String? = nil) -> WaitOutcome? {
