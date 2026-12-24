@@ -1,3 +1,4 @@
 {
+  "*.swift": "xcrun swift-format format --in-place",
   "*": "prettier --ignore-unknown --write"
 }
