@@ -1,0 +1,20 @@
+{
+  "name": "iterm-ax-plugin",
+  "interface": {
+    "displayName": "iTerm AX"
+  },
+  "plugins": [
+    {
+      "name": "iterm-ax",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

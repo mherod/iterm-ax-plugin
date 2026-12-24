@@ -1,0 +1,7 @@
+.DS_Store
+node_modules/
+*.log
+
+# Never commit captured iTerm2 output.
+*.receipt.json
+receipts/

@@ -1,0 +1,21 @@
+# Success Criteria
+
+Verification checklist for iTerm AX helper behavior and acceptance checks. See [SKILL.md](../SKILL.md) for the main workflow.
+
+## Success Criteria
+
+- [ ] `permissions` checks process trust, post-event access and live iTerm2 AX reads (`AXRole`, `AXChildren`, `AXWindows`) with `permissionScope: "current-execution-context"`, returning exit 0 (`ready`/`inspection-only`), exit 3 (`permission-required`) or exit 1 (`unavailable`).
+- [ ] `inspect` summarizes active window, tabs, split panes, observed `cwd`, line counts, cursor line, scroll position and modal state without mutating desktop focus or window order.
+- [ ] `inspect --ui` returns bounded capture-local hierarchy and capability diagnostics while omitting raw terminal buffers (`terminal-content`) and redacting `AXSecureTextField` subtrees (`secure-content`).
+- [ ] `windows`, `tabs` and `panes` return accurate deterministic references (`w:<id>`/`wN`, `tN`, spatial `pN`) including single-tab windows with hidden `AXTabGroup` (`implicit: true`).
+- [ ] `tabs` lists the tabs of every window with `--window` and `--match` filters, and `switch-tab` finds a title in any window, brings that window to main, and lists the candidates when several match.
+- [ ] Text and keys reach only the requested split pane, including when another pane of the same tab had focus.
+- [ ] Background commands never change the window, tab or pane the user is in. Foreground commands wait for a pause, stop when the user types or clicks, and report what they handed back in `focusReturn`.
+- [ ] `switch-window`, `switch-tab` and `focus-pane` treat already-active targets as verified no-ops, handle iTerm2's `AXEnabled == false` tab `AXRadioButton` controls cleanly, and verify the post-action target before reporting success.
+- [ ] `read` supports `--tail=N`, `--visible` and `--from-line=N --to-line=N`, strips terminal escapes in plain text while retaining exact lines in JSON, and reports explicit `coverage.complete: false` with continuation hints.
+- [ ] `search` scans exposed buffers in one pane or `--all-panes` without opening iTerm2's Find bar, respecting `--context`, `--ignore-case` and `--limit`.
+- [ ] `scroll` supports `up`, `down`, `top` and `bottom` with bounded `--pages=N`, no-progress detection and before/after scroll telemetry.
+- [ ] `send` and `send-key` enforce held-input, modal, window-ID and exact focused-pane checks, support opt-in `--allow-clipboard` with preservation/restoration, enforce the strict `NamedTerminalKey` allowlist, and report `inputMayHaveBeenSent` accurately on failure without auto-replay.
+- [ ] `new-tab` and `split` act via verified `AXMenuBar` items and verify tab/pane count growth before reporting success.
+- [ ] All five manifests (`package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`) plus `.agents/plugins/marketplace.json` pass `bun run validate`.
+- [ ] All Bun unit tests and the compiled Swift native guard harness (`bun run test`) pass cleanly with synthetic fixtures only.

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "iterm-ax-plugin",
+  "description": "Claude Code plugin for reading, searching and navigating iTerm2 on macOS through the accessibility API.",
+  "owner": {
+    "name": "Matthew Herod",
+    "url": "https://github.com/mherod"
+  },
+  "plugins": [
+    {
+      "name": "iterm-ax",
+      "source": "./",
+      "description": "Read, search and navigate iTerm2 windows, tabs and split panes on macOS through the accessibility API, with a bundled Swift helper.",
+      "version": "0.1.1",
+      "category": "productivity"
+    }
+  ]
+}

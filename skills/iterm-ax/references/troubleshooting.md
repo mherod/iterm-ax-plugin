@@ -1,0 +1,26 @@
+# Troubleshooting
+
+Symptom-by-symptom recovery for the `iterm-ax` helper. Inspect live iTerm2 state before any retry, and never replay an input command whose output reports `inputMayHaveBeenSent: true`.
+
+| Symptom | Remedy and continuation |
+|---|---|
+| `permission-required` (exit 3) | The result describes the current execution context. Verify the approved host execution context with read-only `permissions` through the runner's normal approval mechanism first. Stop if denied. Only if access remains missing in that approved context, run `permissions --request` to open **System Settings → Privacy & Security → Accessibility**, grant access to the host app macOS names, then rerun `permissions`. |
+| `inspection-only` (exit 0) | AX reads succeed, so `inspect`, `windows`, `tabs`, `panes`, `read` and `search` work, but `CGPreflightPostEventAccess()` is false so `send` and `send-key` are blocked. Check input/Accessibility access for the host app in System Settings, then rerun `permissions`. |
+| `unavailable` (exit 1) — `not-running` or `ambiguous` | Open iTerm2 (or leave a single iTerm2 app instance running), then rerun `permissions`. |
+| `Window ... matched N iTerm2 windows` or `Tab title ... matched N tabs` | Titles are duplicated. Run `windows` or `tabs` and pass the unambiguous `w:<windowId>`, `wN` or `tN` reference instead of the title. |
+| `Window ... is minimized` | Unminimize the window in macOS before running `switch-window`, `focus-pane`, `send` or `split`. |
+| `An open AXSheet / AXDialog blocks this iTerm2 window` | Dismiss the sheet or dialog in iTerm2, then rerun `inspect` before retrying. The helper never dismisses arbitrary dialogs. |
+| `Physical input held (Command, ...)` | A hardware modifier key or mouse button stayed down for 2 seconds when input was due. Release it, run `inspect`, then retry if still needed. |
+| `iTerm2 is in use and ... would take the keyboard` | The user is in another window, tab or pane of iTerm2. Nothing changed. If they agree, rerun with `--interaction=foreground`, which waits for a pause and hands focus back. |
+| `... needs iTerm2 in front` | iTerm2 disables that control while another app is active. Nothing changed. If the user agrees, rerun with `--interaction=foreground`. For `--allow-clipboard`, omitting the flag types the text instead. |
+| `The user kept typing or clicking for 10 seconds` | Nothing changed. Tell the user what you need, then rerun when they pause. |
+| `The user typed or clicked while focus was borrowed` | The command stopped to stay out of the way. Check `inputMayHaveBeenSent` and `typed`, read the pane, then rerun only the missing part. |
+| `iTerm2 became foreground` during a background command | The user switched to iTerm2 meanwhile. Read the pane before deciding what is still needed. |
+| `Pane ... did not take focus after cycling Next Pane` | The pane layout may have changed or a floating pane/sheet intercepted menu cycling. Run `panes` or `inspect --ui --filter=AXSplitGroup` to inspect the current layout. |
+| `... split panes and iTerm2 does not expose which one has focus` | The window is not iTerm2's key window. Pass `--pane=pN`. |
+| `N tabs match ...` on `switch-tab` | Rerun with one of the listed references, such as `switch-tab t2 --window=w:1001`. |
+| `... has no scrollback` or `no-progress` on `scroll` | The pane currently has no scrollback beyond the visible viewport. Use `read --visible` or `read --tail=80`. |
+| `send` or `send-key` stopped with `inputMayHaveBeenSent: true` | Do not replay blindly. Run `read --pane=pN --tail=40` first to inspect whether the command or key already reached the terminal. |
+| `Timed out waiting for the iTerm2 activity lock` | Another helper process holds `~/.cache/iterm-ax/active.lock`. Wait for it to finish, increase `--lock-timeout=0..120`, or verify the owner PID independently before manually intervening. Never auto-delete locks. |
+| `Build step timed out` (exit 124) or `Build step exited N` | Cold `swiftc` compilation has a 180-second budget and ad-hoc `codesign` has a 10-second budget. Check Xcode Command Line Tools (`xcode-select -p`) and machine load, then rerun `permissions`. |
+| Unexpected UI layout or missing panes | Run `inspect --ui --limit=80 --depth=20 --format=json` (terminal buffers stay omitted) to inspect iTerm2's current AX hierarchy. |

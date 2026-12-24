@@ -1,0 +1,35 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "iterm-ax",
+  "version": "0.1.1",
+  "description": "Read, search and navigate iTerm2 windows, tabs and split panes on macOS with a bundled Swift accessibility helper.",
+  "author": {
+    "name": "Matthew Herod",
+    "url": "https://github.com/mherod"
+  },
+  "homepage": "https://github.com/mherod/iterm-ax-plugin",
+  "repository": "https://github.com/mherod/iterm-ax-plugin",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "iTerm AX",
+        "shortDescription": "Read and navigate iTerm2 on macOS",
+        "longDescription": "Read, search and navigate iTerm2 windows, tabs and split panes on macOS with a bundled Swift accessibility helper.",
+        "developerName": "Matthew Herod",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://github.com/mherod/iterm-ax-plugin",
+        "composerIcon": "./assets/iterm-ax-logo.png",
+        "logo": "./assets/iterm-ax-logo.png",
+        "defaultPrompt": [
+          "List my open iTerm2 windows and tabs.",
+          "Read the latest output from the active iTerm2 pane."
+        ]
+      }
+    }
+  }
+}

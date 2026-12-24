@@ -1,0 +1,313 @@
+import { describe, expect, test } from 'bun:test';
+import { compactOutput } from './iterm-output.mjs';
+
+const sampleWindow = {
+  index: 1,
+  ref: 'w:1001',
+  windowId: 1001,
+  title: 'zsh (example)',
+  subrole: 'AXStandardWindow',
+  main: true,
+  focused: false,
+  minimized: false,
+  fullscreen: false,
+  modal: false,
+  tabCount: 2,
+  paneCount: 2,
+  bounds: { x: 10, y: 20, width: 900, height: 600 },
+};
+
+const sampleTab = {
+  index: 1,
+  ref: 't1',
+  title: 'zsh (example)',
+  active: true,
+  implicit: false,
+  hasCloseButton: true,
+  canPress: true,
+};
+
+const samplePane = {
+  index: 1,
+  ref: 'p1',
+  description: 'shell',
+  cwd: '/Users/example/project',
+  focused: true,
+  bounds: { x: 10, y: 50, width: 450, height: 570 },
+  characterCount: 400,
+  lineCount: 20,
+  cursorLine: 19,
+  selectedTextLength: 0,
+  scrollPosition: 0.5,
+  scrollBarHidden: false,
+  scrollBarSettable: true,
+  scrollable: true,
+  scrollActions: ['AXScrollUpByPage', 'AXScrollDownByPage'],
+  visibleCharacterRange: { location: 0, length: 400 },
+  selectedTextRange: { location: 400, length: 0 },
+};
+
+describe('compactOutput validation and projection', () => {
+  test('projects permissions receipts cleanly', () => {
+    const out = compactOutput(
+      {
+        operation: 'permissions',
+        status: 'ready',
+        permissionScope: 'current-execution-context',
+        accessibilityTrusted: true,
+        postEventAccess: true,
+        accessibilityProbe: {
+          status: 'accessible',
+          checkedAttributes: ['AXRole', 'AXChildren', 'AXWindows'],
+          childCount: 3,
+          windowCount: 1,
+        },
+        promptRequested: false,
+        settingsOpenRequested: false,
+        executable: '/tmp/iterm',
+        next: 'Run the requested command.',
+        note: 'Context scoped.',
+      },
+      'permissions'
+    );
+    expect(out.schemaVersion).toBe(1);
+    expect(out.status).toBe('ready');
+    expect(out.accessibilityProbe.windowCount).toBe(1);
+  });
+
+  test('projects windows, tabs, panes and navigation hints', () => {
+    const windows = compactOutput(
+      { operation: 'windows', status: 'ok', observedAt: '2026-01-31T10:00:00Z', windows: [sampleWindow] },
+      'windows'
+    );
+    expect(windows.coverage).toEqual({
+      scope: 'exposed-iterm2-windows',
+      complete: false,
+      observedCount: 1,
+    });
+    expect(windows.windows[0].navigation.tabs).toEqual({ command: 'tabs', args: ['--window=w:1001'] });
+
+    const panes = compactOutput(
+      {
+        operation: 'panes',
+        status: 'ok',
+        observedAt: '2026-01-31T10:00:00Z',
+        window: sampleWindow,
+        tab: sampleTab,
+        tabSwitched: false,
+        panes: [samplePane],
+      },
+      'panes'
+    );
+    expect(panes.panes[0].cwd).toBe('/Users/example/project');
+    expect(panes.panes[0].navigation.read).toEqual({
+      command: 'read',
+      args: ['--window=w:1001', '--tab=t1', '--pane=p1'],
+    });
+  });
+
+  test('projects search matches with read-range navigation hints', () => {
+    const out = compactOutput(
+      {
+        operation: 'search',
+        status: 'ok',
+        requested: 'Error',
+        observedAt: '2026-01-31T10:00:00Z',
+        window: sampleWindow,
+        tab: sampleTab,
+        search: {
+          query: 'Error',
+          ignoreCase: false,
+          allPanes: false,
+          context: 1,
+          limit: 50,
+          totalMatches: 1,
+          truncated: false,
+          panes: [
+            {
+              pane: samplePane,
+              totalMatches: 1,
+              matches: [
+                {
+                  line: 12,
+                  text: 'TypeError: boom',
+                  before: [{ line: 11, text: 'running test' }],
+                  after: [{ line: 13, text: '  at index.js:1' }],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      'search',
+      'Error'
+    );
+    expect(out.search.panes[0].matches[0].navigation).toEqual({
+      command: 'read',
+      args: ['--window=w:1001', '--tab=t1', '--pane=p1', '--from-line=1', '--to-line=27'],
+    });
+  });
+
+  const ok = (operation, fields) =>
+    compactOutput(
+      {
+        operation,
+        status: 'ok',
+        observedAt: '2026-01-31T10:00:00Z',
+        window: sampleWindow,
+        tab: sampleTab,
+        ...fields,
+      },
+      operation
+    );
+  const secondPane = { ...samplePane, index: 2, ref: 'p2', focused: false };
+  const panesReceipt = (...panes) => ok('panes', { tabSwitched: false, panes });
+
+  test('accepts one focused pane or unknown focus, never several focused panes', () => {
+    expect(panesReceipt(samplePane, secondPane).panes.map((p) => p.focused)).toEqual([true, false]);
+    const unknown = panesReceipt({ ...samplePane, focused: null }, { ...secondPane, focused: null });
+    expect(unknown.panes.map((p) => p.focused)).toEqual([null, null]);
+    expect(() => panesReceipt(samplePane, { ...secondPane, focused: true })).toThrow(
+      'more than one pane reported as focused'
+    );
+  });
+
+  const delivery = {
+    method: 'cg-unicode-events',
+    submit: false,
+    characterCountBefore: 1,
+    characterCountAfter: 5,
+    cursorLineBefore: 1,
+    cursorLineAfter: 1,
+    bufferChanged: true,
+  };
+
+  test.each(['send', 'send-key'])('%s must have reached a pane verified as focused', (operation) => {
+    const receipt = (pane) => ok(operation, { inputMayHaveBeenSent: true, delivery, pane });
+    expect(receipt(samplePane).pane.ref).toBe('p1');
+    for (const focused of [false, null])
+      expect(() => receipt({ ...samplePane, focused })).toThrow('was not verified as focused');
+  });
+
+  test('focus-pane must report the requested pane', () => {
+    const focus = { requested: 'p1', attempted: true, changed: true, steps: 1, from: 'p2', to: 'p1' };
+    expect(ok('focus-pane', { pane: samplePane, focus }).focus.to).toBe('p1');
+    expect(() =>
+      ok('focus-pane', { pane: samplePane, focus: { ...focus, requested: 'p2' } })
+    ).toThrow('requested p2, observed p1');
+  });
+
+  const secondWindow = { ...sampleWindow, index: 2, ref: 'w:1002', windowId: 1002, main: false };
+  const inactiveTab = { ...sampleTab, index: 2, ref: 't2', title: 'server (example)', active: false };
+  const tabsReceipt = (fields) =>
+    ok('tabs', {
+      match: null,
+      windowCount: 2,
+      totalTabs: 3,
+      windows: [
+        { window: sampleWindow, tabs: [sampleTab, inactiveTab] },
+        { window: secondWindow, tabs: [sampleTab] },
+      ],
+      ...fields,
+    });
+
+  test('groups tabs by window and scopes every hint to its window', () => {
+    const out = tabsReceipt();
+    expect(out.coverage).toEqual({ scope: 'exposed-tab-titles', complete: false, observedCount: 3 });
+    expect(out.windows[0].tabs[1].navigation.switch.args).toEqual(['t2', '--window=w:1001']);
+    expect(out.windows[1].tabs[0].navigation.read.args).toEqual(['--window=w:1002', '--tab=t1']);
+    expect(
+      tabsReceipt({ match: 'server', windows: [{ window: sampleWindow, tabs: [inactiveTab] }] })
+        .coverage.observedCount
+    ).toBe(1);
+  });
+
+  test('rejects tab lists that contradict themselves', () => {
+    expect(() => tabsReceipt({ totalTabs: 4 })).toThrow('3 listed of 4');
+    expect(() =>
+      tabsReceipt({
+        windows: [
+          { window: sampleWindow, tabs: [sampleTab, { ...inactiveTab, active: true }, inactiveTab] },
+        ],
+      })
+    ).toThrow('more than one active tab');
+  });
+
+  test('switch-tab must end on the requested tab in the main window', () => {
+    const sw = {
+      requested: 'server',
+      attempted: true,
+      changed: true,
+      tabChanged: true,
+      windowChanged: true,
+      from: 't2',
+      to: 't1',
+      fromWindow: 'w:1002',
+      toWindow: 'w:1001',
+    };
+    expect(ok('switch-tab', { switch: sw }).switch).toEqual(sw);
+    expect(() => ok('switch-tab', { switch: sw, tab: inactiveTab })).toThrow('verified as active');
+    expect(() => ok('switch-tab', { switch: sw, window: secondWindow })).toThrow('verified as main');
+  });
+
+  test('projects handed-back focus and rejects contradictory reports', () => {
+    const read = {
+      mode: 'tail',
+      totalLines: 1,
+      startLine: 1,
+      endLine: 1,
+      lines: ['$ '],
+      hasOlderInBuffer: false,
+      hasNewerInBuffer: false,
+      selectedText: null,
+    };
+    const receipt = (focusReturn) => ok('read', { pane: samplePane, read, focusReturn });
+    const returned = { state: 'returned', returned: ['tab', 'window'], userIntervened: false };
+    expect(receipt(returned).focusReturn).toEqual(returned);
+    expect(receipt({ ...returned, state: 'incomplete', missed: ['app'] }).focusReturn.missed).toEqual([
+      'app',
+    ]);
+    expect(() => receipt({ ...returned, missed: ['app'] })).toThrow('not handed back');
+    expect(() => receipt({ ...returned, state: 'incomplete' })).toThrow('not handed back');
+    expect(() => receipt({ ...returned, returned: [] })).toThrow('nothing was handed back');
+    expect(() => receipt({ ...returned, returned: ['desktop'] })).toThrow('focusReturn.returned');
+    expect(() => receipt({ ...returned, state: 'fine' })).toThrow('focusReturn.state');
+  });
+
+  test('hides the scroll hint when there is no scrollback', () => {
+    const read = {
+      mode: 'tail',
+      totalLines: 1,
+      startLine: 1,
+      endLine: 1,
+      lines: ['$ '],
+      hasOlderInBuffer: false,
+      hasNewerInBuffer: false,
+      selectedText: null,
+    };
+    const hint = (scrollable) =>
+      ok('read', { pane: { ...samplePane, scrollable }, read }).navigation.scrollUp;
+    expect(hint(false)).toBeNull();
+    expect(hint(true).args).toEqual(['up', '--window=w:1001', '--tab=t1', '--pane=p1']);
+  });
+
+  test('a stopped send reports how much was typed', () => {
+    const stopped = (typed) =>
+      compactOutput(
+        { operation: 'send', status: 'stopped', error: 'stopped', inputMayHaveBeenSent: true, typed },
+        'send'
+      );
+    expect(stopped({ characters: 12, of: 40 }).typed).toEqual({ characters: 12, of: 40 });
+    expect(() => stopped({ characters: 41, of: 40 })).toThrow('typed.characters range');
+  });
+
+  test('rejects malformed native receipts', () => {
+    expect(() => compactOutput(null, 'windows')).toThrow('Invalid iTerm2 receipt');
+    expect(() =>
+      compactOutput({ operation: 'windows', status: 'ok', observedAt: '2026-01-31T10:00:00Z', windows: 'bad' }, 'windows')
+    ).toThrow('windows array');
+    expect(() =>
+      compactOutput({ operation: 'unknown-op', status: 'ok', observedAt: '2026-01-31T10:00:00Z' }, 'unknown-op')
+    ).toThrow('Unsupported receipt operation');
+  });
+});
