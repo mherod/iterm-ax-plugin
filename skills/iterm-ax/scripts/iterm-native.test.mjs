@@ -58,6 +58,9 @@ const SEAM_CASES = [
   ['send', '--text=git status', '--submit', '--pane=p:PANE-0001'],
   ['send-key', 'ctrl-c', '--pane=p:PANE-0001'],
   ['prompt', '--text=run the tests', '--pane=p:PANE-0001'],
+  ['wait', '--window=w:1001'],
+  ['wait', '--tab=t2', '--pane=p1', '--timeout=3600'],
+  ['wait', '--pane=p:PANE-0001', '--timeout=1'],
   ['new-window'],
   ['--interaction=foreground', 'new-window'],
   ['new-tab'],
@@ -355,6 +358,7 @@ for op in ["read", "search", "scroll", "panes"] {
   check(decision(op, tab: true) == .refuse, "background \(op) never swaps the tab in use")
   check(decision(op, allowed: true, front: false) == .lease, "bringing iTerm2 forward always waits")
 }
+check(!keyboardOperations.contains("wait") && !foregroundCapableOperations.contains("wait") && decision("wait") == .free, "wait never touches the keyboard")
 for op in ["switch-window", "switch-tab", "focus-pane"] {
   check(decision(op, key: false, tab: true) == .lease, "\(op) is allowed, after a pause")
 }
@@ -558,7 +562,7 @@ do {
   check(!parts[1].contains("contents of"), "iTerm2 takes contents for the text of a pane, not of a variable")
   let guardAt = parts[1].range(of: "isBroadcastSource")!.lowerBound
   check(guardAt < parts[1].range(of: "write text")!.lowerBound && parts[1].contains("is not \"0\" then return"), "input is withheld unless every pane says it is not broadcasting")
-  check(itermScript.components(separatedBy: "is not running then").count == 4, "no handler opens a closed iTerm2")
+  check(itermScript.components(separatedBy: "is not running then").count == 6, "no handler opens a closed iTerm2")
   check(itermScript.range(of: "(first|current|every|front) window|window [0-9]", options: .regularExpression) == nil, "windows are addressed by id")
 
   let call = handlerCall("writepane", [scriptInteger(1001), scriptText("a\" & quit & \"")])
@@ -590,7 +594,82 @@ do {
   check(ScriptedWriteStopped(code: -1728, characters: 4, total: 9).next.contains("before retrying"), "a write that stopped is never replayed")
 }
 
-// 12. Wrapper-to-native CLI seam check
+// 12. Waiting for a pane
+do {
+  func process(_ pid: pid_t, _ parent: pid_t, _ group: pid_t, _ name: String) -> TerminalProcess {
+    TerminalProcess(pid: pid, parent: parent, group: group, name: name)
+  }
+  let login = process(10, 1, 10, "login"), shell = process(11, 10, 11, "zsh")
+  func holds(_ more: [TerminalProcess], front: pid_t) -> Bool {
+    shellHoldsTerminal([login, shell] + more, front: front)
+  }
+  check(holds([], front: 11), "the terminal's own shell is between commands")
+  check(shellHoldsTerminal([process(11, 1, 11, "fish")], front: 11), "a shell started without login counts")
+  check(holds([process(13, 11, 11, "helper")], front: 11), "a helper the shell keeps running does not hide it")
+  check(!holds([process(12, 11, 12, "sleep")], front: 12), "a command is in front of its shell")
+  check(holds([process(12, 11, 12, "bash")], front: 12), "a shell started by hand has its own prompt")
+  check(!holds([process(12, 11, 12, "sh"), process(13, 12, 12, "less")], front: 12), "a script running a program is not a prompt")
+  check(!holds([], front: 99), "an empty group in front says nothing")
+  check(frontProcess([shell, process(14, 11, 12, "less"), process(13, 11, 12, "cat")], front: 12)?.pid == 13, "the oldest left stands for a pipeline whose first program ended")
+  check(isTerminalDevice("/dev/ttys004") && !isTerminalDevice("/dev/ttys004/../disk0") && !isTerminalDevice("/etc/hosts") && !isTerminalDevice(""), "only a terminal is opened")
+  check(terminalState("/etc/hosts") == nil && terminalState("/dev/ttys99999") == nil, "a missing terminal says nothing")
+
+  let rule = String(repeating: "─", count: 40)
+  func screen(_ lines: [String]) -> String { lines.joined(separator: "\n") }
+  let idle = screen(["⏺ Done", rule, "❯", rule, "  status (example)"])
+  let working = screen(["· Thinking…", rule, "❯", rule, "  status · esc to interrupt · more"])
+  let question = screen(["⏺ Bash(make)", "  ⎿  Waiting…", rule, " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " esc to cancel"])
+  check(judgeAgentScreen(idle) == .idle, "an open prompt box means the agent stopped")
+  check(judgeAgentScreen(screen([rule, "❯ half a draft", rule])) == .idle, "a draft does not make the agent busy")
+  check(judgeAgentScreen(working) == nil, "an agent that can be interrupted is working")
+  check(judgeAgentScreen(question) == .question, "numbered answers under a rule are a question")
+  check(judgeAgentScreen(screen([rule, "  Tea or coffee?", "    1. Tea", "  ❯ 2. Coffee", rule, "    3. Chat about this"])) == .question, "a second rule among the answers changes nothing")
+  check(judgeAgentScreen(screen([rule, "❯", rule, "  Allow this?", "  ❯ 1. Yes"])) == .question, "a question under the box takes the input")
+  check(judgeAgentScreen(screen([rule, "❯ 1. do this", "  2. then that", "", "⏺ Working on it"])) == nil, "a message in the transcript is not a question")
+  check(judgeAgentScreen(screen(["❯ 1. do this", "  2. then that"])) == nil, "nothing is a question without a rule above it")
+  check(judgeAgentScreen("$ make\nbuilding") == nil && judgeAgentScreen("") == nil, "other programs are not recognised")
+
+  func judged(prompt: Bool = false, shell: Bool = false, drawing: Bool = false, _ text: String? = nil) -> WaitOutcome? {
+    judgePane(shellAtPrompt: prompt, frontIsShell: shell, drawing: drawing) {
+      guard let text else { fatalError("FAILED: the screen was read without need") }
+      return text
+    }
+  }
+  check(judged(prompt: true, shell: true, drawing: true) == .finished, "typing at a prompt does not make a command")
+  check(judged(shell: true) == nil, "a shell running a builtin is busy")
+  check(judged(drawing: true) == nil, "a program that is drawing is busy")
+  check(judged(idle) == .idle && judged(question) == .question, "a still screen is read")
+
+  func wait(_ looks: [WaitOutcome?], timeout: Double = 10) throws -> (outcome: WaitOutcome, waited: Double) {
+    var clock = 100.0
+    var index = 0
+    return try waitForOutcome(
+      timeout: timeout, hold: 1.5, now: { clock }, pause: { clock += 0.5 },
+      look: { defer { index += 1 }; return looks[min(index, looks.count - 1)] })
+  }
+  check(try wait([.finished]) == (.finished, 1.5), "an outcome has to hold before it counts")
+  check(try wait([.finished, .finished, nil, nil, .finished]) == (.finished, 3.5), "a command that starts late is still waited for")
+  check(try wait([.idle, .question]) == (.question, 2), "an outcome that changes starts again")
+  check(try wait([nil]) == (.timedOut, 10), "waiting ends on time")
+  check(try wait([nil, .idle], timeout: 1) == (.idle, 2), "something already holding is worth another moment")
+  check(try wait([.idle, .question, .idle, .question, .idle, .question, .idle], timeout: 1).waited <= 2.5, "a changing screen cannot put off the end")
+  struct Stop: Error {}
+  do {
+    _ = try waitForOutcome(timeout: 10, hold: 1, now: { 0 }, pause: { throw Stop() }, look: { nil })
+    fatalError("interruption ignored")
+  } catch { check(error is Stop, "an interruption ends the wait") }
+
+  check(try parseNativeArguments(["wait", "--tab=t2"]).waitSeconds == defaultWaitSeconds, "wait has a default limit")
+  check(try parseNativeArguments(["wait", "--tab=t2", "--timeout=5"]).waitSeconds == 5, "wait takes a limit")
+  for bad in [["wait"], ["wait", "--timeout=5"], ["wait", "--tab=t2", "--timeout=0"], ["wait", "--tab=t2", "--timeout=3601"], ["read", "--timeout=5"], ["wait", "--tab=t2", "--tail=5"], ["--interaction=foreground", "wait", "--tab=t2"]] {
+    do { _ = try parseNativeArguments(bad); fatalError("invalid wait accepted") }
+    catch { check(error is Failure, "invalid wait arguments rejected") }
+  }
+  check(PaneNeedsId(tab: "t2", window: "w:1001", count: 2).next.contains("tabs --processes --window=w:1001"), "a split pane is named by id")
+  check(PaneNotReached(ref: "t2", block: .permission).description.hasPrefix("t2 was not used."), "a tab is not called a pane")
+}
+
+// 13. Wrapper-to-native CLI seam check
 let seamCases: [[String]] = __SEAM_LISTS__
 for list in seamCases {
   _ = try parseNativeArguments(list)

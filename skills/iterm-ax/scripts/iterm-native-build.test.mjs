@@ -33,6 +33,7 @@ async function fixture() {
     'native/ITermSharing.swift': 'func sharingUtility() -> String { "sharing" }\n',
     'native/ITermPrompt.swift': 'func promptUtility() -> String { "prompt" }\n',
     'native/ITermScripting.swift': 'func scriptingUtility() -> String { "scripting" }\n',
+    'native/ITermWait.swift': 'func waitUtility() -> String { "wait" }\n',
   };
   for (const [source, content] of Object.entries(contents))
     await writeFile(path.join(root, source), content);

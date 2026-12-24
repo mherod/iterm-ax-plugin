@@ -245,9 +245,9 @@ struct NativeCommand {
   let interaction: InteractionMode
   let operation: String
   let target: String?
-  let windowRef: String?
-  let tabRef: String?
-  let paneRef: String?
+  var windowRef: String?
+  var tabRef: String?
+  var paneRef: String?
   let uiOptions: UIOptions?
   let requestPermissions: Bool
   let sliceMode: ReadSliceMode
@@ -262,11 +262,13 @@ struct NativeCommand {
   var tabMatch: String? = nil
   // Set for prompt only.
   var promptSender: String? = nil
+  // Set for wait only.
+  var waitSeconds: Int? = nil
 }
 
 let nativeBareOperations = Set([
-  "permissions", "inspect", "windows", "tabs", "panes", "read", "send", "prompt", "new-window",
-  "new-tab",
+  "permissions", "inspect", "windows", "tabs", "panes", "read", "send", "prompt", "wait",
+  "new-window", "new-tab",
 ])
 let nativeTargetOperations = Set([
   "switch-window", "switch-tab", "focus-pane", "search", "scroll", "send-key", "split",
@@ -323,6 +325,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   var allowClipboard = false
   var tabMatch: String?
   var sender: String?
+  var waitSeconds: Int?
   var seen = Set<String>()
 
   for flag in flags {
@@ -391,6 +394,12 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
         throw Failure(description: "--pages must be an integer from 1 to 20")
       }
       pages = n
+    } else if flag.hasPrefix("--timeout=") {
+      let raw = String(flag.dropFirst("--timeout=".count))
+      guard let n = Int(raw), (1...3600).contains(n), String(n) == raw else {
+        throw Failure(description: "--timeout must be an integer from 1 to 3600 seconds")
+      }
+      waitSeconds = n
     } else if flag.hasPrefix("--text=") {
       text = String(flag.dropFirst("--text=".count))
     } else if flag == "--submit" {
@@ -411,6 +420,12 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   }
   try require(tabMatch == nil || op == "tabs", "--match requires tabs")
   try require(sender == nil || op == "prompt", "--from requires prompt")
+  try require(waitSeconds == nil || op == "wait", "--timeout requires wait")
+  if op == "wait" {
+    try require(
+      windowRef != nil || tabRef != nil || paneRef != nil,
+      "wait requires --pane, --tab or --window, because the pane in use may be your own")
+  }
   if op == "windows" || op == "switch-window" || op == "new-window" {
     try require(
       windowRef == nil && tabRef == nil && paneRef == nil,
@@ -503,7 +518,8 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
     allPanes: allPanes, ignoreCase: ignoreCase, contextLines: contextLines,
     searchLimit: searchLimit, pages: pages, text: text, submit: submit || op == "prompt",
     allowClipboard: allowClipboard, tabMatch: tabMatch,
-    promptSender: op == "prompt" ? sender ?? defaultPromptSender : nil)
+    promptSender: op == "prompt" ? sender ?? defaultPromptSender : nil,
+    waitSeconds: op == "wait" ? waitSeconds ?? defaultWaitSeconds : nil)
 }
 
 // MARK: - Live execution helpers
@@ -1413,6 +1429,12 @@ func executeCommand(_ command: NativeCommand) throws -> Int32 {
         "paneCountAfter": panesAfter.count,
       ],
     ])
+    return 0
+  }
+
+  // wait
+  if command.operation == "wait" {
+    try emit(try waitReceipt(command, app: app, pid: pid))
     return 0
   }
 

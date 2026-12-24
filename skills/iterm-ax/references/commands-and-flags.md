@@ -13,7 +13,7 @@ Start with `permissions` without `--request`: it checks `AXIsProcessTrusted()`, 
 
 Verify the approved host execution context with read-only `permissions` before recommending macOS System Settings. Only if access remains unavailable there, run `permissions --request` explicitly to prompt and open **System Settings → Privacy & Security → Accessibility**. The helper never grants permission or automatically replays a failed command.
 
-All commands start in `--interaction=background`. Navigation, `panes`, reading, search, scroll, layout and input commands accept explicit `--interaction=foreground` to activate iTerm2 once before work. `permissions`, `inspect`, `windows` and `tabs` reject foreground mode.
+All commands start in `--interaction=background`. Navigation, `panes`, reading, search, scroll, layout and input commands accept explicit `--interaction=foreground` to activate iTerm2 once before work. `permissions`, `inspect`, `windows`, `tabs` and `wait` reject foreground mode.
 
 ## Sharing iTerm2 With the User
 
@@ -68,6 +68,27 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
 - **Broadcasting:** input is withheld if iTerm2 is set to send typing in that window to several panes at once (`Shell → Broadcast Input`), because the text would reach the others too.
 - Nothing is sent a second time. If iTerm2 stops answering partway, the command stops with `inputMayHaveBeenSent: true`.
 
+## Waiting for a Pane
+
+`wait (--pane=pN|p:ID | --tab=REF | --window=REF) [--timeout=1..3600]` returns when the pane needs attention. It looks twice a second, reads through AppleScript, and never switches tabs, takes focus or brings iTerm2 forward.
+
+| Outcome | Meaning | Exit code |
+|---|---|---|
+| `finished` | A shell is at its prompt with nothing running | 0 |
+| `idle` | Claude Code has stopped working and its prompt box is open | 0 |
+| `question` | Claude Code is asking a question or for permission. Leave the answer to the user | 4 |
+| `closed` | The pane was closed | 4 |
+| `timed-out` | It was still busy after `--timeout` seconds (60 by default) | 4 |
+
+- A target is required, because the pane in use may be your own. `--window` alone means the tab that window is showing. A tab with several split panes needs `--pane=p:<id>`.
+- The pane is always reported as `p:<id>`, and is followed by that id if its tab is moved or renumbered.
+- A state has to last 1.5 seconds before it counts. A command that takes longer than that to start can be missed, so check that it started if that matters.
+- `finished` says that a command ended, not that it worked. Add `; echo exit=$?` to the command and read the pane to find out.
+- `idle` also covers a prompt box that holds a draft. `prompt` checks for one before typing.
+- Only shell prompts and Claude Code are recognised. `ssh`, `tmux`, editors and other agents count as running until they exit.
+- It holds the activity lock only until the helper is ready, so other commands can run while it waits.
+- It needs macOS to allow AppleScript for iTerm2, and stops with the next step when that is missing. It never shows the permission prompt.
+
 ## Reading, Searching and Scrolling
 
 - `read [--window=REF] [--tab=REF] [--pane=pN|p:ID] [--visible | --tail=N | --from-line=N --to-line=N]`:
@@ -107,11 +128,11 @@ iTerm2 delivers keystrokes to whichever pane it has focused, so focusing a pane 
   - Sends `[Automated message from NAME via iterm-ax, not typed by the user] TEXT`. `NAME` defaults to `another agent` and takes up to 60 characters without brackets. The label also stops text such as `/clear` or `!ls` from running as a command. When the user asks for one of those, use `send` without `--submit`, read the prompt box, then `send-key enter`.
   - Accepts 1–4000 characters. Newlines stay inside the message. Tabs are rejected, because agents treat them as a command.
   - Presses Return once, after the prompt box shows the whole message and nothing else. It never presses it again.
-  - Watches the pane for up to 3 seconds and reports `prompt.outcome`: `started`, `queued` (the agent is busy and reads it later) or `unconfirmed` (submitted, but the screen does not show what became of it). `started` means the agent took the message, not that it finished: use `read` for the reply.
+  - Watches the pane for up to 3 seconds and reports `prompt.outcome`: `started`, `queued` (the agent is busy and reads it later) or `unconfirmed` (submitted, but the screen does not show what became of it). `started` means the agent took the message, not that it finished: use `wait`, then `read` for the reply.
 - `new-window`: invokes `Shell → New Window`, then finds the one window that was not there before and reports it with its tab and pane. Takes no target flags. The new window keeps the keyboard. If several windows appear at once, it stops and asks you to choose with `windows`. Needs iTerm2 in front. The shell may still be starting, so `read` the pane before you `send` to it.
 - `new-tab [--window=REF]`: invokes `Shell → New Tab` on the verified main window and confirms tab count increased by 1. Needs iTerm2 in front, because iTerm2 brings itself forward whenever it opens a tab.
 - `split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]`: invokes `Shell → Split Horizontally with Current Profile` or `Split Vertically with Current Profile`, confirms pane count increased by 1 and reports the new pane. Needs iTerm2 in front. Pane references are positions, so run `panes` again after a split.
 
 ## Concurrency Lock
 
-Cooperating helper invocations acquire an exclusive directory lock at `~/.cache/iterm-ax/active.lock` and wait up to 30 seconds by default (`--lock-timeout=0..120`). Waiting is cancellable and never automatically deletes a lock owned by another PID.
+Cooperating helper invocations acquire an exclusive directory lock at `~/.cache/iterm-ax/active.lock` and wait up to 30 seconds by default (`--lock-timeout=0..120`). Waiting is cancellable and never automatically deletes a lock owned by another PID. `wait` releases the lock before it starts watching.

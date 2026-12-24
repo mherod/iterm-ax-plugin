@@ -141,6 +141,19 @@ export function frontProgram(processes, tty) {
   };
 }
 
+/** The name of one process, or null when it has ended. */
+export async function nameProgram(run, pid) {
+  if (pid === null) return null;
+  const found = await run(
+    ['/bin/ps', '-o', 'comm=', '-p', String(pid)],
+    LIST_TIMEOUT_MS,
+    true,
+    undefined,
+    true
+  );
+  return found.code === 0 ? programName(found.text.trim()) : null;
+}
+
 /** lsof -Fpn output: a p line per process, then its folder on an n line. */
 export function parseFolders(text) {
   const folders = new Map();

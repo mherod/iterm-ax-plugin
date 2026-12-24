@@ -31,6 +31,7 @@ All structured `--format=json` outputs include:
 | `switch` (for `switch-tab`) | `{requested, attempted, changed, tabChanged, windowChanged, from, to, fromWindow, toWindow}` |
 | `created` (for `new-window`) | `{windowCountBefore, windowCountAfter}`, beside the new `window`, `tab` and `pane` |
 | `prompt` (for `prompt`) | `{from, message, outcome, boxBefore, boxAfter}`. `message` is the labelled text as sent, `outcome` is `started`, `queued` or `unconfirmed`, `boxBefore` is `empty` or `hint`, and `boxAfter` is what the prompt box showed last, or `null` if it was not showing |
+| `wait` (for `wait`) | `{outcome, ready, waitedSeconds, timeoutSeconds, program}`, beside a `pane` that holds only its `p:<id>` and `navigation`. `outcome` is `finished`, `idle`, `question`, `closed` or `timed-out`. `ready` is `true` for the first two, which exit 0. The others exit 4. `program` is the name of the program in front, or `null` |
 | `typed` | On a stopped `send` or `prompt`: `{characters, of}`, how much of the text had been typed |
 | `focusReturn` | Present when the command borrowed focus: `{state, returned, missed?, userIntervened}`. `state` is `returned`, `incomplete` or `left-to-user`; items are `pane`, `tab`, `window`, `app` |
 | `coverage` | `{scope, complete: false, ...}` making partial/exposed buffer boundaries explicit |

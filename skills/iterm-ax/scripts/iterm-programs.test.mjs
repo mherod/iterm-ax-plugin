@@ -6,6 +6,7 @@ import {
   attachPrograms,
   describeSession,
   frontProgram,
+  nameProgram,
   parseElapsed,
   parseFolders,
   parseProcesses,
@@ -202,6 +203,21 @@ describe('readPrograms', () => {
     const noList = await readPrograms(runner({ ...working, ps: { code: 1 } }));
     expect(noList.reason).toContain('process list');
   });
+});
+
+test('names one process without its arguments', async () => {
+  const commands = [];
+  const answer = (code, text) => async (command) => {
+    commands.push(command.join(' '));
+    return { code, text };
+  };
+  expect(await nameProgram(answer(0, '/Users/example/bin/claude\n'), 4001)).toBe('claude');
+  expect(await nameProgram(answer(0, '-zsh\n'), 4001)).toBe('zsh');
+  expect(await nameProgram(answer(1, ''), 4001)).toBeNull();
+  expect(commands[0]).toBe('/bin/ps -o comm= -p 4001');
+  commands.length = 0;
+  expect(await nameProgram(answer(0, 'unused'), null)).toBeNull();
+  expect(commands).toEqual([]);
 });
 
 describe('attachPrograms', () => {

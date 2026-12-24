@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { formatOutput } from './iterm-format.mjs';
-import { compactOutput } from './iterm-output.mjs';
+import { compactOutput, waitExitCode } from './iterm-output.mjs';
 
 const sampleWindow = {
   index: 1,
@@ -273,6 +273,57 @@ describe('compactOutput validation and projection', () => {
     expect(() =>
       receipt({ delivery, tab: sampleTab, pane: { ...samplePane, ref: 'p:PANE-0001' } })
     ).toThrow('named by id');
+  });
+
+  describe('wait', () => {
+    const waited = {
+      outcome: 'finished',
+      waitedSeconds: 12,
+      timeoutSeconds: 60,
+      frontPid: 4001,
+      shellInFront: true,
+      program: 'zsh',
+    };
+    const receipt = (wait = {}, fields = {}, asked) =>
+      ok(
+        'wait',
+        { tab: hiddenTab, pane: { ref: 'p:PANE-0001' }, wait: { ...waited, ...wait }, ...fields },
+        asked
+      );
+    const agent = { shellInFront: false, program: 'claude' };
+
+    test.each([
+      [{}, 'Finished after 12s: w:1001/t2/p:PANE-0001 is at the zsh prompt', 0],
+      [{ ...agent, outcome: 'idle' }, 'Ready after 12s: the agent in w:1001/t2/p:PANE-0001', 0],
+      [{ ...agent, outcome: 'question' }, 'leave the answer to the user', 4],
+      [{ outcome: 'timed-out', waitedSeconds: 60, shellInFront: false, program: 'make' }, 'is still running make', 4],
+      [{ outcome: 'closed', frontPid: null, program: null }, 'is no longer open', 4],
+    ])('reports %j', (wait, expected, exitCode) => {
+      const out = receipt(wait, {}, 'p:PANE-0001');
+      expect(out.wait.ready).toBe(exitCode === 0);
+      expect(waitExitCode(out.wait.outcome)).toBe(exitCode);
+      const text = formatOutput(out, 'text');
+      expect(text).toContain(expected);
+      expect(text.includes('Read: read --pane=p:PANE-0001')).toBe(out.wait.outcome !== 'closed');
+    });
+
+    test('keeps a program name from an ended process out of the way', () => {
+      expect(formatOutput(receipt({ program: null }), 'text')).toContain('is at the shell prompt');
+    });
+
+    test('rejects an outcome its own evidence contradicts', () => {
+      expect(() => receipt({ outcome: 'done' })).toThrow('wait.outcome done');
+      expect(() => receipt({ shellInFront: false })).toThrow('finished without a shell in front');
+      expect(() => receipt({ frontPid: null })).toThrow('finished without a shell in front');
+      expect(() => receipt({ outcome: 'idle' })).toThrow('idle without an agent in front');
+      expect(() => receipt({ outcome: 'question' })).toThrow('question without an agent in front');
+      expect(() => receipt({ ...agent, outcome: 'timed-out' })).toThrow('timed-out after 12 of 60');
+      expect(() => receipt({}, {}, 'p:PANE-0002')).toThrow('asked for pane p:PANE-0002');
+      expect(() => receipt({}, { pane: { ref: 'p1' } })).toThrow('was not named by id');
+      expect(() =>
+        receipt({}, { focusReturn: { state: 'returned', returned: ['tab'], userIntervened: false } })
+      ).toThrow('focus was moved');
+    });
   });
 
   describe('prompt', () => {

@@ -113,7 +113,9 @@ struct NeedsShowing: Error { let block: ScriptingBlock }
 struct PaneNotReached: GuidedError {
   let ref: String
   let block: ScriptingBlock
-  var description: String { "Pane \(ref) was not used. \(block.note(ref))" }
+  var description: String {
+    "\(paneId(ref) == nil ? ref : "Pane \(ref)") was not used. \(block.note(ref))"
+  }
   var next: String {
     switch block {
     case .permission: return "Ask the user before running tabs --processes."
@@ -204,6 +206,38 @@ let itermScript = """
       end tell
     end timeout
   end readpane
+
+  on lookpane(windowId, tabNumber, paneId)
+    if application id "\(itermBundleId)" is not running then error number -600
+    with timeout of 5 seconds
+      tell application id "\(itermBundleId)"
+        set thisPane to session id paneId of tab tabNumber of window id windowId
+        return {tty of thisPane, is processing of thisPane}
+      end tell
+    end timeout
+  end lookpane
+
+  on findpane(paneId)
+    if application id "\(itermBundleId)" is not running then error number -600
+    with timeout of 5 seconds
+      tell application id "\(itermBundleId)"
+        set windowIds to id of windows
+        repeat with n from 1 to count of windowIds
+          set windowId to item n of windowIds
+          set tabPanes to {}
+          try
+            set tabPanes to id of sessions of tabs of window id windowId
+          on error number code
+            if code is not -1728 and code is not -1719 then error number code
+          end try
+          repeat with t from 1 to count of tabPanes
+            if item t of tabPanes contains paneId then return {windowId, t}
+          end repeat
+        end repeat
+        return {0, 0}
+      end tell
+    end timeout
+  end findpane
 
   on writepane(windowId, tabNumber, paneId, pieces)
     set written to 0
@@ -332,19 +366,22 @@ enum ScriptedRoute {
 }
 
 let typingOperations = Set(["send", "send-key", "prompt"])
-let paneIdOperations = typingOperations.union(["read", "search"])
+let paneIdOperations = typingOperations.union(["read", "search", "wait"])
 
-func routeByTab(_ command: NativeCommand, app: AXUIElement, pid: pid_t, ref tabRef: String) throws
-  -> ScriptedRoute
-{
+func routeByTab(_ command: NativeCommand, app: AXUIElement, pid: pid_t) throws -> ScriptedRoute {
+  // Only AppleScript says which terminal a pane uses, so wait goes this way for every tab.
+  let waits = command.operation == "wait"
   let window = try selectWindow(app, pid: pid, ref: command.windowRef).selected
   let tabs = try discoverTabs(window)
-  let tab = tabs[try resolveTabTarget(tabs.map(\.descriptor), ref: tabRef)]
-  guard !tab.active, tab.element != nil else { return .accessibility }
+  let showing = tabs.first(where: \.active)
+  guard
+    let tab = try command.tabRef.map({
+      tabs[try resolveTabTarget(tabs.map(\.descriptor), ref: $0)]
+    }) ?? showing
+  else { return .again }
+  guard waits || (!tab.active && tab.element != nil) else { return .accessibility }
   if command.sliceMode == .visible { throw NeedsShowing(block: .visibleOnly) }
-  guard let windowId = window.cgWindowId, let shown = tabs.first(where: \.active) else {
-    return .again
-  }
+  guard let windowId = window.cgWindowId, let shown = showing else { return .again }
   guard mayScriptITerm(pid) else { throw NeedsShowing(block: .permission) }
   let seen = try listedTabs(windowId)
   guard tabsAgree(seen, tabCount: tabs.count, shownIndex: shown.index) else { return .again }
@@ -352,8 +389,10 @@ func routeByTab(_ command: NativeCommand, app: AXUIElement, pid: pid_t, ref tabR
   switch try choosePanes(
     panes, current: seen.current[tab.index - 1], ref: command.paneRef,
     all: command.allPanes || command.operation == "panes",
-    forInput: typingOperations.contains(command.operation))
+    forInput: waits || typingOperations.contains(command.operation))
   {
+  case .position(let count) where waits, .unnamed(let count) where waits:
+    throw PaneNeedsId(tab: tab.ref, window: window.ref, count: count)
   case .position(let count): throw NeedsShowing(block: .position(count))
   case .unnamed(let count): throw PaneNotNamed(tab: tab.ref, window: window.ref, count: count)
   case .panes(let chosen):
@@ -414,7 +453,7 @@ func withoutShowing<T>(
   let id = command.paneRef.flatMap(paneId)
   // Foreground mode and the clipboard were asked for by name, and both need the tab showing.
   guard
-    id != nil
+    id != nil || command.operation == "wait"
       || (command.tabRef != nil && command.interaction != .foreground && !command.allowClipboard)
   else { return nil }
   var block = ScriptingBlock.tabsDiffer
@@ -423,7 +462,7 @@ func withoutShowing<T>(
     do {
       let route =
         try id.map { try routeById(command, app: app, pid: pid, id: $0) }
-        ?? routeByTab(command, app: app, pid: pid, ref: command.tabRef!)
+        ?? routeByTab(command, app: app, pid: pid)
       switch route {
       case .accessibility: return nil
       case .again: continue
@@ -438,7 +477,10 @@ func withoutShowing<T>(
       if failure.code != Int(errAENoSuchObject) { break attempts }
     }
   }
-  if id != nil { throw PaneNotReached(ref: command.paneRef!, block: block) }
+  if id != nil || command.operation == "wait" {
+    let ref = id == nil ? command.tabRef ?? command.windowRef : command.paneRef
+    throw PaneNotReached(ref: ref ?? "The pane", block: block)
+  }
   recoverySteps.append(block.note(command.tabRef!))
   return nil
 }

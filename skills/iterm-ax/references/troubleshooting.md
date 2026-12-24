@@ -38,6 +38,9 @@ Symptom-by-symptom recovery for the `iterm-ax` helper. Inspect live iTerm2 state
 | `The prompt box does not show exactly the message` | Return was not pressed and the text is still in the box. Read the pane and let the user decide whether to submit or clear it. |
 | `Return was pressed, but the message is still in the prompt box` | The agent may have used Return for something else. Read the pane, then press Return with `send-key enter` if the message is intact. Do not type it again. |
 | `prompt` reported `unconfirmed` | The message was submitted. Read the pane to see what the agent did with it. Do not send it again. |
+| `wait` exited 4 | It did not fail. The output says whether the pane asks a question, is still busy or was closed. Tell the user about a question. For a busy pane, `read` it, then `wait` again if it is making progress. |
+| `wait` runs to its limit although the pane looks ready | Only shell prompts and Claude Code are recognised. Inside `ssh`, `tmux` or another agent, `read` the pane instead. |
+| `wait` reports `finished` too early | The command took more than 1.5 seconds to start, or put itself in the background. Read the pane, then run `wait` again. |
 | `Timed out waiting for the iTerm2 activity lock` | Another helper process holds `~/.cache/iterm-ax/active.lock`. Wait for it to finish, increase `--lock-timeout=0..120`, or verify the owner PID independently before manually intervening. Never auto-delete locks. |
 | `Build step timed out` (exit 124) or `Build step exited N` | Cold `swiftc` compilation has a 180-second budget and ad-hoc `codesign` has a 10-second budget. Check Xcode Command Line Tools (`xcode-select -p`) and machine load, then rerun `permissions`. |
 | Unexpected UI layout or missing panes | Run `inspect --ui --limit=80 --depth=20 --format=json` (terminal buffers stay omitted) to inspect iTerm2's current AX hierarchy. |

@@ -28,6 +28,7 @@ export const ITERM_NATIVE_BUNDLE = descriptor({
     { source: 'native/ITermSharing.swift', snapshot: 'ITermSharing.swift' },
     { source: 'native/ITermPrompt.swift', snapshot: 'ITermPrompt.swift' },
     { source: 'native/ITermScripting.swift', snapshot: 'ITermScripting.swift' },
+    { source: 'native/ITermWait.swift', snapshot: 'ITermWait.swift' },
   ],
   compilerArgs: [
     '-swift-version',

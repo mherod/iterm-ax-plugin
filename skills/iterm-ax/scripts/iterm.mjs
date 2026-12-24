@@ -3,12 +3,12 @@ import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseCLI, formatOutput, NAMED_KEYS } from './iterm-format.mjs';
-import { compactOutput } from './iterm-output.mjs';
+import { compactOutput, waitExitCode } from './iterm-output.mjs';
 import { compactUIOutput, formatUIOutput } from './iterm-ui.mjs';
 import { acquireLock, DEFAULT_LOCK_TIMEOUT } from './iterm-lock.mjs';
 import { foregroundEvidence, nativeCommandArgs } from './iterm-interaction.mjs';
 import { createProcessRunner } from './iterm-process.mjs';
-import { attachPrograms, readPrograms } from './iterm-programs.mjs';
+import { attachPrograms, nameProgram, readPrograms } from './iterm-programs.mjs';
 import {
   ITERM_NATIVE_BUNDLE,
   captureNativeBundle,
@@ -16,7 +16,7 @@ import {
 } from './iterm-native-build.mjs';
 
 const usage =
-  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] [--processes] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN|p:ID] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|p:ID|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN|p:ID] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN|p:ID] | prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN|p:ID] | new-window | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
+  'Usage: bun iterm.mjs [--format=text|json|full-json] [--interaction=background|foreground] [--lock-timeout=SECONDS] permissions [--request] | inspect [--ui [--filter=TEXT] [--limit=N] [--depth=N]] [--window=REF] | windows | tabs [--window=REF] [--match=TEXT] [--processes] | panes [--window=REF] [--tab=REF] | switch-window REF | switch-tab REF [--window=REF] | focus-pane pN [--window=REF] [--tab=REF] | read [--window=REF] [--tab=REF] [--pane=pN|p:ID] [--visible|--tail=N|--from-line=N --to-line=N] | search QUERY [--window=REF] [--tab=REF] [--pane=pN|p:ID|--all-panes] [--context=N] [--ignore-case] [--limit=N] | scroll up|down|top|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=pN] | send --text=TEXT [--submit] [--allow-clipboard] [--window=REF] [--tab=REF] [--pane=pN|p:ID] | send-key KEY [--window=REF] [--tab=REF] [--pane=pN|p:ID] | prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=pN|p:ID] | wait [--timeout=SECONDS] [--window=REF] [--tab=REF] [--pane=pN|p:ID] | new-window | new-tab [--window=REF] | split horizontal|vertical [--window=REF] [--tab=REF] [--pane=pN]';
 
 let format = 'text';
 let requestedOperation;
@@ -75,10 +75,16 @@ try {
       'a draft or the agent is asking a question, labels the message as automated (--from names the',
       'sender), submits it and reports started, queued or unconfirmed.',
       '',
+      'wait returns once a pane needs someone: finished (a shell prompt with nothing running), idle (the',
+      'agent stopped), question (the agent asks something), closed or timed-out. It needs a pane, tab or',
+      'window, never shows or changes it, and lets other commands run meanwhile. --timeout is 1 to 3600',
+      'seconds, 60 by default. Name one of several split panes by p:<id>.',
+      '',
       `Named keys for send-key: ${Array.from(NAMED_KEYS).sort().join(', ')}.`,
       '',
       'permissions checks trust, post-event access and live iTerm2 AX reads in this execution context.',
-      'Exit codes: 0 ready/inspection-only, 1 unavailable/stopped, 2 usage error, 3 permission required.',
+      'Exit codes: 0 ready/inspection-only, 1 unavailable/stopped, 2 usage error, 3 permission required,',
+      '4 wait ended without the pane being ready for input.',
       'inspect --ui reports bounded controls while omitting raw terminal buffer text.',
       'Concurrent helpers wait up to 30 seconds (--lock-timeout=0..120) for the shared activity lock.',
     ].join('\n');
@@ -103,7 +109,15 @@ try {
     const binary = await buildNativeBundle(nativeBundle, cache, { run, checkCancelled });
     const commandArgs = nativeCommandArgs(parsed);
     const slow = ['scroll', 'focus-pane', 'send', 'prompt', 'new-window', 'new-tab', 'split'];
-    const timeoutMs = slow.includes(args[0]) ? 60000 : 30000;
+    const waiting = args[0] === 'wait';
+    const timeoutMs = waiting
+      ? (parsed.timeout + 30) * 1000
+      : slow.includes(args[0])
+        ? 60000
+        : 30000;
+    // The lock has done its part once the helper is built: waiting changes nothing, and the
+    // pane may well be waiting for another command.
+    if (waiting) await lease.release();
     const { code, text } = await run([binary, ...commandArgs], timeoutMs, true);
 
     let receipt;
@@ -123,11 +137,13 @@ try {
     receipt.coordination = { waitedMs: lease.waitedMs, timeoutSeconds: lease.timeoutSeconds };
     const programs = processes && code === 0 ? await readPrograms(run) : null;
     if (programs) receipt.processes = programs;
+    const waited = waiting && code === 0;
+    if (waited) receipt.wait.program = await nameProgram(run, receipt.wait.frontPid);
 
     if (format === 'full-json') {
       console.log(formatOutput(null, 'full-json', receipt));
       reported = true;
-      process.exitCode = code;
+      process.exitCode = waited ? waitExitCode(receipt.wait.outcome) : code;
     } else if (ui && code === 0) {
       const compact = compactUIOutput(receipt, ui);
       console.log(formatUIOutput(compact, format, receipt));
@@ -141,7 +157,7 @@ try {
       if (exitCode && format === 'text') console.error(rendered);
       else console.log(rendered);
       reported = true;
-      process.exitCode = exitCode;
+      process.exitCode = waited ? waitExitCode(compact.wait.outcome) : exitCode;
     }
   } finally {
     await lease.release();

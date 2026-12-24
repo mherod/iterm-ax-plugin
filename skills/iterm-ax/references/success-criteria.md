@@ -20,6 +20,7 @@ Verification checklist for iTerm AX helper behavior and acceptance checks. See [
 - [ ] `scroll` supports `up`, `down`, `top` and `bottom` with bounded `--pages=N`, no-progress detection and before/after scroll telemetry.
 - [ ] `send` and `send-key` enforce held-input, modal, window-ID and exact focused-pane checks, support opt-in `--allow-clipboard` with preservation/restoration, enforce the strict `NamedTerminalKey` allowlist, and report `inputMayHaveBeenSent` accurately on failure without auto-replay.
 - [ ] `prompt` types only into an empty Claude Code prompt box, labels the message, presses Return once after the box shows the whole message, reports `started`, `queued` or `unconfirmed`, and leaves drafts, questions and shells untouched.
+- [ ] `wait` reports `finished`, `idle`, `question`, `closed` or `timed-out` for one named pane, exits 0 only for the first two, and leaves the app, window, tab and pane in front unchanged. Other commands can run while it waits.
 - [ ] `new-tab` and `split` act via verified `AXMenuBar` items and verify tab/pane count growth before reporting success.
 - [ ] `new-window` acts via a verified `AXMenuBar` item and reports only a window that was not there before.
 - [ ] All five manifests (`package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`) plus `.agents/plugins/marketplace.json` pass `bun run validate`.

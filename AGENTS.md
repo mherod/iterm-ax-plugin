@@ -37,7 +37,7 @@ The user is often typing in iTerm2 while a command runs, so taking focus redirec
 - **DO** record each change (`tookWindow`, `changedTab`, `changingPane`) so `handBack` can undo it. `emit` calls `handBack` on every path.
 - **DO** use `sampleDesktop` before an action, where it may stop the command, and `noteDesktop` after one, where delivered work must not be reported as a failure.
 - **DO** give refusals a `GuidedError` with the exact next step.
-- **DO** judge a new approach by whether it interrupts the user: taking the foreground, moving their focus or switching their tab. AppleScript is allowed where it avoids that. Keep it in `scripts/iterm-programs.mjs` (what is running) and `scripts/native/ITermScripting.swift` (reading or writing one named pane).
+- **DO** judge a new approach by whether it interrupts the user: taking the foreground, moving their focus or switching their tab. AppleScript is allowed where it avoids that. Keep it in `scripts/iterm-programs.mjs` (what is running) and `scripts/native/ITermScripting.swift` (finding, reading or writing one named pane).
 - **DON'T** let AppleScript activate, open or rearrange iTerm2. Its only change is `writepane`, which writes requested input to a pane named by id. **DON'T** cause a permission prompt the user did not expect, which is itself an interruption. Only `tabs --processes`, a flag, may show the prompt. Default behaviour checks `mayScriptITerm`, which never prompts, and falls back when the answer is no.
 - **DO** attribute AppleScript text to a tab only when AppleScript and accessibility agree on the tab count and which tab is showing, before and after the read.
 - **DO** address AppleScript windows by `id`. A position, including `repeat with w in windows`, points at a different window once the user clicks another one.
@@ -57,6 +57,17 @@ The user is often typing in iTerm2 while a command runs, so taking focus redirec
 - **DON'T** compare the transcript with the message exactly. It is rendered as Markdown, so `submittedCopies` compares letters and digits.
 - **DO** use ctrl-j (`promptNewline`) for a new line. Return submits.
 - **DO** support another agent by adding its observed prompt box beside this one, with guard tests for its questions as well as its empty, hint and draft states.
+
+### Waiting for a pane
+
+`scripts/native/ITermWait.swift` decides when a pane needs attention.
+
+- **DON'T** read AppleScript's `is processing` as "a command is running". It means the pane was drawn to in the last two seconds: false during `sleep`, true while the user types.
+- **DO** call a shell free only when it leads the terminal's foreground process group and has turned `ICANON` off to edit a line. Builtins such as `read` leave it on, and a script can run a raw program under a shell.
+- **DO** make a state hold for `waitHold` before reporting it. A command sent a moment ago may not have started, and an agent shows an empty prompt box between steps.
+- **DON'T** let `wait` take focus, show a tab or keep the activity lock while it watches, since it can run for an hour.
+- **DO** follow the pane by its id. Closing a tab renumbers the ones after it.
+- **DO** keep exit code 0 for `finished` and `idle` only, so `wait && send` cannot type into a question or a running program.
 
 ### Accessibility read cost
 

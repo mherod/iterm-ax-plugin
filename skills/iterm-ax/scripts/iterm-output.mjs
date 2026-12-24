@@ -262,6 +262,41 @@ function projectPrompt(value, delivery) {
   return { from, message, outcome, boxBefore, boxAfter };
 }
 
+const waitOutcomes = new Set(['finished', 'idle', 'question', 'closed', 'timed-out']);
+
+/** Exit code 4 stops "wait && send" from typing into a question or a running program. */
+export const waitExitCode = (outcome) => (['finished', 'idle'].includes(outcome) ? 0 : 4);
+
+function projectWait(value) {
+  asObject(value, 'wait');
+  const outcome = asString(value.outcome, 'wait.outcome');
+  requireField(waitOutcomes.has(outcome), `wait.outcome ${outcome}`);
+  const waitedSeconds = asInt(value.waitedSeconds, 'wait.waitedSeconds');
+  const timeoutSeconds = asInt(value.timeoutSeconds, 'wait.timeoutSeconds');
+  const shellInFront = asBool(value.shellInFront, 'wait.shellInFront');
+  const frontPid = asInt(value.frontPid, 'wait.frontPid', true);
+  requireField(
+    waitedSeconds >= 0 && (outcome !== 'timed-out' || waitedSeconds >= timeoutSeconds),
+    `wait: ${outcome} after ${waitedSeconds} of ${timeoutSeconds} seconds`
+  );
+  // An agent that runs a command stays in front of it, and a finished command leaves its shell.
+  requireField(
+    outcome !== 'finished' || (shellInFront && frontPid !== null),
+    'wait: finished without a shell in front'
+  );
+  requireField(
+    !['idle', 'question'].includes(outcome) || (!shellInFront && frontPid !== null),
+    `wait: ${outcome} without an agent in front`
+  );
+  return {
+    outcome,
+    ready: waitExitCode(outcome) === 0,
+    waitedSeconds,
+    timeoutSeconds,
+    program: asString(value.program, 'wait.program', true),
+  };
+}
+
 function projectProbe(value) {
   if (!value || typeof value !== 'object') return null;
   const probe = {
@@ -742,6 +777,30 @@ export function compactOutput(receipt, expectedOperation, requested = null, aske
         paneCountBefore: asInt(created.paneCountBefore, 'created.paneCountBefore'),
         paneCountAfter: asInt(created.paneCountAfter, 'created.paneCountAfter'),
       },
+    };
+  }
+
+  if (operation === 'wait') {
+    const window = projectWindow(receipt.window);
+    const tab = projectTab(receipt.tab, window.ref);
+    const ref = asString(asObject(receipt.pane, 'pane').ref, 'pane.ref');
+    // Positions and tab numbers can change during a wait, so only the id says which pane it was.
+    requireField(isPaneId(ref), `wait: pane ${ref} was not named by id`);
+    requireField(!isPaneId(asked) || asked === ref, `asked for pane ${asked}, observed ${ref}`);
+    requireField(!receipt.focusReturn, 'wait: focus was moved');
+    const wait = projectWait(receipt.wait);
+    return {
+      ...base,
+      window,
+      tab,
+      pane: {
+        ref,
+        navigation:
+          wait.outcome === 'closed'
+            ? null
+            : { read: { command: 'read', args: paneScope(window.ref, tab.ref, ref) } },
+      },
+      wait,
     };
   }
 

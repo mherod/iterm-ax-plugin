@@ -15,6 +15,7 @@ With this plugin, your assistant can:
 - open a new window or tab, or split a pane horizontally or vertically, when you ask it to
 - send text or a named control key such as `ctrl-c`, `enter` or `escape` to a verified pane when you ask it to
 - give a message to a coding agent running in another tab or pane, and tell you whether it started on it or queued it
+- wait until a command finishes, or until Claude Code stops working or asks a question, without switching tabs
 
 It starts in the background and is built to share iTerm2 with you. While you are using iTerm2, background commands never take the keyboard from the window, tab or pane you are in. Use `--interaction=foreground` only when you allow bringing iTerm2 forward for that command. It waits for a pause in your typing, stops if you type or click, and hands focus back when it is done.
 
@@ -95,6 +96,7 @@ All commands go through one entrypoint, `bun skills/iterm-ax/scripts/iterm.mjs <
 | Scrolling | `scroll up\|down\|top\|bottom [--pages=N] [--window=REF] [--tab=REF] [--pane=REF]` |
 | Terminal input and layout | `send --text=TEXT [--submit] [--allow-clipboard]`, `send-key KEY`, `new-window`, `new-tab`, `split horizontal\|vertical` |
 | Prompting an agent | `prompt --text=TEXT [--from=NAME] [--window=REF] [--tab=REF] [--pane=REF]` |
+| Waiting | `wait` with `--pane=REF`, `--tab=REF` or `--window=REF`, and `[--timeout=SECONDS]` |
 
 A few examples:
 
@@ -130,6 +132,13 @@ bun $I send --pane=p:EXAMPLE-PANE-ID --text='git status' --submit
 
 `prompt` is for a coding agent such as Claude Code, where typing at the wrong moment could overwrite your draft or answer a question meant for you. It types only into an empty prompt box, checks the whole message arrived before pressing Return, and marks the message as automated so the other agent does not take it for your own words.
 
+`wait` returns when a pane needs attention: a command is back at its shell prompt, Claude Code stopped working, or Claude Code asks a question. It never switches tabs or takes focus, and other commands can run while it waits. It exits with 0 only when the pane is free, so this reads the result only after the build ends:
+
+```sh
+bun $I send --pane=p:EXAMPLE-PANE-ID --text='make build; echo exit=$?' --submit
+bun $I wait --pane=p:EXAMPLE-PANE-ID --timeout=600 && bun $I read --pane=p:EXAMPLE-PANE-ID --tail=40
+```
+
 Every read and listing prints references, such as `w:1234`, `t2`, `p1`, and `--from-line`/`--to-line` hints, that you can pass to the next command. [`SKILL.md`](skills/iterm-ax/SKILL.md) has the complete command guide and safety rules. [`references/output-format.md`](skills/iterm-ax/references/output-format.md) describes the output, line slicing and limits.
 
 ## Configuration
@@ -149,6 +158,7 @@ There are no config files. Behaviour is set per command with these flags:
 | `--all-panes` / `--context=N` / `--ignore-case` / `--limit=N` | `search` | target pane, 1 line context, 50 matches | Search all split panes in the active tab, tune context (0–10) and match cap (1–200) |
 | `--pages=N` | `scroll up\|down` | `1` | Scroll 1–20 pages, stopping early on no progress |
 | `--submit` | `send` | off | Press Return once after sending text |
+| `--timeout=SECONDS` | `wait` | `60` | How long to wait for the pane (1–3600) |
 | `--from=NAME` | `prompt` | `another agent` | Who the message is from, up to 60 characters, shown in its label |
 | `--allow-clipboard` | `send` | off | Allows temporary clipboard paste via Edit → Paste, with best-effort restore |
 | `--lock-timeout=SECONDS` | all | `30` | How long to wait for another running helper command to finish (0–120) |
@@ -193,6 +203,7 @@ Pull requests are welcome. Before opening one, run `bun run test` and `bun run v
 - macOS only. The helper depends on iTerm2's accessibility tree, so an iTerm2 update or custom window style can change it. When a layout does not match, the helper stops and suggests `inspect --ui` for diagnosis.
 - Typing into a split pane you are not in, without moving your focus, needs AppleScript permission and its `p:<id>`. With a `p1` style reference the helper needs `--interaction=foreground` and holds focus for a moment.
 - `prompt` recognises the Claude Code prompt box. With other agents it stops without typing; use `send` for those.
+- `wait` recognises shell prompts and Claude Code, and needs AppleScript permission. Programs such as `ssh`, `tmux` and other agents count as running until they exit. It tells you that a command ended, not whether it worked.
 - Accessibility exposes only the title of a tab that is not showing, so using one without showing it needs AppleScript permission. `--visible`, `scroll`, and the arrow, Home, End, Page and Delete keys always need the tab to be showing. So does `prompt` when the prompt box shows a greyed-out suggestion, which cannot be told from your draft while hidden.
 - Input for a pane that is not showing is withheld while iTerm2 is set to broadcast typing to several panes in that window.
 - For a tab that is showing, iTerm2 exposes the last 1,000 lines by default. Older lines remain unknown.

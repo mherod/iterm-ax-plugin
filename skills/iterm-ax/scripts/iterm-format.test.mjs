@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { parseCLI, formatOutput, stripTerminalControls, NAMED_KEYS } from './iterm-format.mjs';
+import {
+  DEFAULT_WAIT_SECONDS,
+  NAMED_KEYS,
+  formatOutput,
+  parseCLI,
+  stripTerminalControls,
+} from './iterm-format.mjs';
 import { compactOutput } from './iterm-output.mjs';
 
 describe('parseCLI', () => {
@@ -101,6 +107,14 @@ describe('parseCLI', () => {
     [['read', '--pane=p:PANE-0001', '--interaction=foreground'], 'without showing it'],
     [['send', '--text=hi', '--pane=p:PANE-0001', '--allow-clipboard'], 'without showing it'],
     [['search', 'err', '--all-panes', '--pane=p:PANE-0001'], '--all-panes cannot be combined'],
+    [['wait'], 'wait requires --pane, --tab or --window'],
+    [['wait', '--timeout=5'], 'wait requires --pane, --tab or --window'],
+    [['wait', '--tab=t2', '--timeout=0'], '--timeout must be an integer from 1 to 3600'],
+    [['wait', '--tab=t2', '--timeout=3601'], '--timeout must be an integer from 1 to 3600'],
+    [['wait', '--tab=t2', '--timeout=5', '--timeout=6'], 'Specify --timeout only once'],
+    [['wait', 't2'], 'wait does not accept positional arguments'],
+    [['wait', '--tab=t2', '--interaction=foreground'], 'foreground'],
+    [['read', '--timeout=5'], '--timeout requires wait'],
     [['tabs', '--tab=t1'], 'tabs does not accept --tab'],
     [['tabs', '--match='], '--match requires 1 to 200 characters'],
     [['read', '--match=dev'], '--match requires tabs'],
@@ -116,6 +130,16 @@ describe('parseCLI', () => {
     [['read', '--format=xml'], 'Unknown output format'],
   ])('rejects invalid invocation %j', (argv, expected) => {
     expect(() => parseCLI(argv)).toThrow(expected);
+  });
+
+  test('wait has a time limit unless one is given', () => {
+    expect(parseCLI(['wait', '--pane=p:PANE-0001'])).toMatchObject({
+      args: ['wait'],
+      paneRef: 'p:PANE-0001',
+      timeout: DEFAULT_WAIT_SECONDS,
+    });
+    expect(parseCLI(['wait', '--window=w:1001', '--timeout=600']).timeout).toBe(600);
+    expect(parseCLI(['read']).timeout).toBeUndefined();
   });
 
   test('named key allowlist excludes destructive command shortcuts', () => {

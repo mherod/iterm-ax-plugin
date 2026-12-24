@@ -6,6 +6,7 @@ import { describeSession } from './iterm-programs.mjs';
 import { compactUIObservation, formatUIObservation } from './iterm-ui.mjs';
 
 const formats = new Set(['text', 'json', 'full-json']);
+export const DEFAULT_WAIT_SECONDS = 60;
 const passThroughFlags = new Set(['--help', '--request']);
 export const NAMED_KEYS = new Set([
   'enter',
@@ -43,6 +44,7 @@ const bareCommands = new Set([
   'read',
   'send',
   'prompt',
+  'wait',
   'new-window',
   'new-tab',
   '--help',
@@ -84,7 +86,7 @@ function validPaneRef(value) {
   return value;
 }
 
-const paneIdCommands = new Set(['read', 'search', 'send', 'send-key', 'prompt']);
+const paneIdCommands = new Set(['read', 'search', 'send', 'send-key', 'prompt', 'wait']);
 
 function parseIntInRange(raw, flag, min, max) {
   if (!/^(?:0|[1-9]\d*)$/.test(raw))
@@ -144,6 +146,7 @@ export function parseCLI(argv) {
     pages;
   let text,
     from,
+    timeout,
     submit = false,
     allowClipboard = false;
   const uiOptions = {};
@@ -289,6 +292,11 @@ export function parseCLI(argv) {
         from = validSender(argument.slice('--from='.length));
         continue;
       }
+      if (argument.startsWith('--timeout=')) {
+        if (timeout !== undefined) throw usageError('Specify --timeout only once');
+        timeout = parseIntInRange(argument.slice('--timeout='.length), '--timeout', 1, 3600);
+        continue;
+      }
       if (argument === '--submit') {
         if (submit) throw usageError('Specify --submit only once');
         submit = true;
@@ -351,7 +359,7 @@ export function parseCLI(argv) {
       throw usageError(`${op} does not accept --tab`);
     if (
       paneRef !== undefined &&
-      !['read', 'search', 'scroll', 'send', 'send-key', 'prompt', 'split'].includes(op)
+      !['read', 'search', 'scroll', 'send', 'send-key', 'prompt', 'wait', 'split'].includes(op)
     )
       throw usageError(`${op} does not accept --pane`);
     if (isPaneId(paneRef) && !paneIdCommands.has(op))
@@ -402,6 +410,15 @@ export function parseCLI(argv) {
       throw usageError('split requires horizontal or vertical');
 
     if (from !== undefined && op !== 'prompt') throw usageError('--from requires prompt');
+    if (op === 'wait') {
+      if (windowRef === undefined && tabRef === undefined && paneRef === undefined)
+        throw usageError(
+          'wait requires --pane, --tab or --window, because the pane in use may be your own'
+        );
+      timeout ??= DEFAULT_WAIT_SECONDS;
+    } else if (timeout !== undefined) {
+      throw usageError('--timeout requires wait');
+    }
     if (op === 'send') {
       if (text === undefined) throw usageError('send requires --text=TEXT');
     } else if (op === 'prompt') {
@@ -440,6 +457,7 @@ export function parseCLI(argv) {
     ...(pages !== undefined ? { pages } : {}),
     ...(text !== undefined ? { text } : {}),
     ...(from !== undefined ? { from } : {}),
+    ...(timeout !== undefined ? { timeout } : {}),
     ...(submit ? { submit } : {}),
     ...(allowClipboard ? { allowClipboard } : {}),
     ...(uiSeen.has('ui')
@@ -484,6 +502,29 @@ const promptOutcomes = {
   queued: 'The agent is busy, so the message is queued and will be read later.',
   unconfirmed: 'Submitted, but the screen does not show whether the agent took it. Read the pane; do not resend.',
 };
+
+function describeWait({ outcome, waitedSeconds, program }, place) {
+  const after = `after ${waitedSeconds}s`;
+  const name = program ? short(program, 60) : null;
+  switch (outcome) {
+    case 'finished':
+      return [`Finished ${after}: ${place} is at the ${name ?? 'shell'} prompt, with nothing running.`];
+    case 'idle':
+      return [`Ready ${after}: the agent in ${place} has stopped working and can be prompted.`];
+    case 'question':
+      return [
+        `Question ${after}: the agent in ${place} is asking something and will not go on without an answer.`,
+        'Read it and leave the answer to the user, unless they have already told you what to choose.',
+      ];
+    case 'closed':
+      return [`Closed ${after}: ${place} is no longer open.`];
+    default:
+      return [
+        `Timed out ${after}: ${place} is still running ${name ?? 'something'}, which was left alone.`,
+        'Only a shell prompt and the Claude Code screen are recognised, so read the pane if it runs something else.',
+      ];
+  }
+}
 
 // AppleScript can also reach a pane that is on screen.
 const notShown = (source, tab) => source === 'applescript' && !tab.active;
@@ -738,6 +779,10 @@ function renderText(compact) {
     lines.push(promptOutcomes[p.outcome]);
     if (notShown(compact.delivery.method, compact.tab)) lines.push('The tab is hidden and was not switched to.');
     lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);
+  } else if (compact.operation === 'wait') {
+    const place = `${compact.window.ref}/${compact.tab.ref}/${compact.pane.ref}`;
+    lines.push(...describeWait(compact.wait, place));
+    if (compact.pane.navigation) lines.push(`Read: ${formatNavCommand(compact.pane.navigation.read)}`);
   } else if (compact.operation === 'send' || compact.operation === 'send-key') {
     const d = compact.delivery;
     lines.push(
