@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mherod/iterm-ax-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/mherod/iterm-ax-plugin/actions/workflows/ci.yml)
 
-A plugin for **Codex / ChatGPT and Claude Code** that works with the **iTerm2 desktop app on macOS** through the macOS accessibility API. It drives the iTerm2 sessions you already have open, so it needs no Python API server, no AppleScript automation setup, and no tmux wrapper. Both clients use the same skill and bundled helper.
+A plugin for **Codex / ChatGPT, Claude Code and Antigravity** that works with the **iTerm2 desktop app on macOS** through the macOS accessibility API. It drives the iTerm2 sessions you already have open, so it needs no Python API server, no AppleScript automation setup, and no tmux wrapper. All three clients use the same skill and bundled helper.
 
 With this plugin, your assistant can:
 
@@ -58,9 +58,17 @@ The portable `plugin.json`, `.codex-plugin/plugin.json` compatibility manifest a
 /plugin install iterm-ax@iterm-ax-plugin
 ```
 
+### Antigravity
+
+From a local clone, install the plugin with `agy`:
+
+```sh
+agy plugin install /absolute/path/to/iterm-ax-plugin
+```
+
 ## Quickstart
 
-In either app, ask your assistant something like *"What is running in my iTerm2 tabs?"* or *"Read the latest error from pane 2 in iTerm2"*. The `iterm-ax` skill loads when it's relevant.
+In any of these apps, ask your assistant something like *"What is running in my iTerm2 tabs?"* or *"Read the latest error from pane 2 in iTerm2"*. The `iterm-ax` skill loads when it's relevant.
 
 You don't need to run anything yourself: your assistant calls the helper for you. To try the helper directly from a clone:
 
