@@ -108,18 +108,42 @@ describe("parseCLI", () => {
       from: "build agent",
       paneRef: "p1",
     });
-    const plain = parseCLI(["prompt", "--text=Run the tests", "--no-label"]);
-    expect(plain).toMatchObject({
-      args: ["prompt"],
-      text: "Run the tests",
-      unlabelled: true,
-    });
-    expect(plain.from).toBeUndefined();
-    expect(parseCLI(["prompt", "--text=/clear"]).unlabelled).toBeUndefined();
     expect(parseCLI(["split", "vertical", "--window=w1"])).toMatchObject({
       args: ["split", "vertical"],
       windowRef: "w1",
     });
+  });
+
+  test("prompt sends the same plain text with or without the legacy flag", () => {
+    const args = ["prompt", "--text=  Run **all** the tests\r\nthen stop  "];
+    const plain = parseCLI(args);
+    expect(plain.text).toBe("Run **all** the tests\nthen stop");
+    expect(plain.from).toBeUndefined();
+    expect(parseCLI([...args, "--no-label"])).toEqual(plain);
+    expect(parseCLI([...args, "--from=build agent"])).toEqual({
+      ...plain,
+      from: "build agent",
+    });
+    expect(parseCLI(["send", "--text=  /clear  "]).text).toBe("  /clear  ");
+  });
+
+  test.each([
+    " /clear",
+    "!ls",
+    "# note",
+    "&task",
+    "?",
+    "@file",
+    ":q",
+    "\\x",
+    "Exit",
+    " QUIT ",
+  ])("prompt refuses agent command %j with every sender option", (text) => {
+    for (const flags of [[], ["--from=build agent"], ["--no-label"]]) {
+      expect(() => parseCLI(["prompt", `--text=${text}`, ...flags])).toThrow(
+        "run it as a command"
+      );
+    }
   });
 
   test.each([
@@ -165,9 +189,6 @@ describe("parseCLI", () => {
       ["prompt", "--text=hi", "--no-label", "--no-label"],
       "--no-label only once",
     ],
-    [["prompt", "--text= /clear", "--no-label"], "run it as a command"],
-    [["prompt", "--text=!ls", "--no-label"], "run it as a command"],
-    [["prompt", "--text=Exit", "--no-label"], "run it as a command"],
     [["send-key", "cmd-q"], "Unsupported key"],
     [["focus-pane", "pane1"], "Pane reference"],
     [["focus-pane", "p:PANE-0001"], "needs a pane on screen"],

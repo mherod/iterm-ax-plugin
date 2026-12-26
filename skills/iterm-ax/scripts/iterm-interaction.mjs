@@ -48,7 +48,6 @@ export function nativeCommandArgs({
   pages,
   text,
   from,
-  unlabelled,
   timeout,
   submit,
   allowClipboard,
@@ -77,7 +76,6 @@ export function nativeCommandArgs({
   if (pages !== undefined) nativeArgs.push(`--pages=${pages}`);
   if (text !== undefined) nativeArgs.push(`--text=${text}`);
   if (from !== undefined) nativeArgs.push(`--from=${from}`);
-  if (unlabelled) nativeArgs.push("--no-label");
   if (timeout !== undefined) nativeArgs.push(`--timeout=${timeout}`);
   if (submit) nativeArgs.push("--submit");
   if (allowClipboard) nativeArgs.push("--allow-clipboard");

@@ -138,19 +138,18 @@ function validSender(value) {
 
 function validatePromptText(text) {
   if (text === undefined) throw usageError("prompt requires --text=TEXT");
-  if (text.trim() === "")
+  const message = text.trim();
+  if (message === "")
     throw usageError("prompt requires text other than whitespace");
-  if (text.trim().includes("\t"))
+  if (message.includes("\t"))
     throw usageError(
       "prompt text cannot contain tabs, which agents treat as a command"
     );
-}
-
-function validateUnlabelledPrompt(text) {
-  if (/^([/!#&?@:\\]|(exit|quit)$)/i.test(text.trim()))
+  if (/^([/!#&?@:\\]|(exit|quit)$)/i.test(message))
     throw usageError(
-      "--no-label text cannot start with / ! # & ? @ : or \\, or be only exit or quit, because the agent would run it as a command"
+      "prompt text cannot start with / ! # & ? @ : or \\, or be only exit or quit, because the agent would run it as a command"
     );
+  return message;
 }
 
 export function parseCLI(argv) {
@@ -177,7 +176,7 @@ export function parseCLI(argv) {
     pages;
   let text,
     from,
-    unlabelled = false,
+    noLabelSeen = false,
     timeout,
     submit = false,
     allowClipboard = false;
@@ -379,8 +378,9 @@ export function parseCLI(argv) {
         continue;
       }
       if (argument === "--no-label") {
-        if (unlabelled) throw usageError("Specify --no-label only once");
-        unlabelled = true;
+        // Older callers may still pass this flag. It no longer changes delivery.
+        if (noLabelSeen) throw usageError("Specify --no-label only once");
+        noLabelSeen = true;
         continue;
       }
       if (argument.startsWith("--timeout=")) {
@@ -566,9 +566,9 @@ export function parseCLI(argv) {
 
     if (from !== undefined && op !== "prompt")
       throw usageError("--from requires prompt");
-    if (unlabelled && op !== "prompt")
+    if (noLabelSeen && op !== "prompt")
       throw usageError("--no-label requires prompt");
-    if (unlabelled && from !== undefined)
+    if (noLabelSeen && from !== undefined)
       throw usageError("--no-label cannot be combined with --from");
     if (op === "wait") {
       if (
@@ -586,8 +586,7 @@ export function parseCLI(argv) {
     if (op === "send") {
       if (text === undefined) throw usageError("send requires --text=TEXT");
     } else if (op === "prompt") {
-      validatePromptText(text);
-      if (unlabelled) validateUnlabelledPrompt(text);
+      text = validatePromptText(text);
       if (submit || allowClipboard)
         throw usageError(
           "prompt always types and submits; omit --submit and --allow-clipboard"
@@ -628,7 +627,6 @@ export function parseCLI(argv) {
     ...(pages !== undefined ? { pages } : {}),
     ...(text !== undefined ? { text } : {}),
     ...(from !== undefined ? { from } : {}),
-    ...(unlabelled ? { unlabelled } : {}),
     ...(timeout !== undefined ? { timeout } : {}),
     ...(submit ? { submit } : {}),
     ...(allowClipboard ? { allowClipboard } : {}),
@@ -1001,7 +999,7 @@ function renderText(compact) {
   } else if (compact.operation === "prompt") {
     const p = compact.prompt;
     lines.push(
-      `Prompted the agent in ${compact.window.ref}/${compact.tab.ref}/${compact.pane.ref} ${p.from === null ? "without a label" : `as ${short(p.from, 60)}`}: ${p.outcome}.`
+      `Prompted the agent in ${compact.window.ref}/${compact.tab.ref}/${compact.pane.ref}: ${p.outcome}.`
     );
     lines.push(promptOutcomes[p.outcome]);
     if (notShown(compact.delivery.method, compact.tab))

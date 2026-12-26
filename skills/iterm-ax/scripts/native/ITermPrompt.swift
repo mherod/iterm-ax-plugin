@@ -68,7 +68,6 @@ struct PromptStillInBox: GuidedError {
 
 // MARK: - Message
 
-let defaultPromptSender = "another agent"
 // Starts a new line in the prompt box, where Return would submit half a message.
 let promptNewline = KeySpec(
   name: "ctrl-j", keyCode: 38, modifiers: .maskControl, character: "\n")
@@ -85,31 +84,21 @@ func validatePromptSender(_ raw: String) throws -> String {
   return raw
 }
 
+// These characters start a command, a shell line or a file search in an empty box.
+let agentCommandStarts = CharacterSet(charactersIn: "/!#&?@:\\")
+let agentCommandWords = Set(["exit", "quit"])
+
 func validatePromptText(_ raw: String) throws -> String {
   let text = try validateSendText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
   try require(!text.isEmpty, "prompt requires text other than whitespace")
   try require(
     !text.contains("\t"), "prompt text cannot contain tabs, which agents treat as a command")
-  return text
-}
-
-// A prompt arrives looking as if the user typed it, so it says otherwise. Leading with the
-// label also keeps text such as /clear or !command from being run as one.
-func labelledPrompt(_ text: String, from sender: String) -> String {
-  "[Automated message from \(sender) via iterm-ax, not typed by the user] \(text)"
-}
-
-// Without a label, text can be the first thing in the box, where these characters start a
-// command, a shell line or a file search and these words close the agent.
-let agentCommandStarts = Set<Character>(["/", "!", "#", "&", "?", "@", ":", "\\"])
-let agentCommandWords = Set(["exit", "quit"])
-
-func validateUnlabelledPrompt(_ text: String) throws {
   try require(
-    !(text.first.map(agentCommandStarts.contains) ?? true)
+    !(text.unicodeScalars.first.map(agentCommandStarts.contains) ?? true)
       && !agentCommandWords.contains(text.lowercased()),
-    "--no-label text cannot start with / ! # & ? @ : or \\, or be only exit or quit, because the agent would run it as a command"
+    "prompt text cannot start with / ! # & ? @ : or \\, or be only exit or quit, because the agent would run it as a command"
   )
+  return text
 }
 
 // MARK: - Reading the prompt box
@@ -228,17 +217,23 @@ func submittedCopies(rawText: String, box: PromptBox, message: String) -> Submit
       String.UnicodeScalarView(value.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
   }
   func continues(_ line: String) -> Bool { line.hasPrefix("  ") || agentText(line).isEmpty }
-  let expected = words(message)
+  // A short prompt can start another message. Match the whole normalised text, using
+  // visible characters for emoji or punctuation that would otherwise match every line.
+  let normalise = words(message).isEmpty ? agentText : words
+  let expected = normalise(message)
+  guard !expected.isEmpty else { return SubmittedCopies() }
   let transcript = rawText.components(separatedBy: "\n").prefix(box.lines.lowerBound - 2)
   var copies = SubmittedCopies()
   for start in transcript.indices where startsWithPromptMarker(transcript[start]) {
-    var shown = words(transcript[start])
+    var shown = normalise(String(transcript[start].dropFirst()))
     var next = start + 1
-    while next < transcript.endIndex, !shown.hasPrefix(expected), continues(transcript[next]) {
-      shown += words(transcript[next])
+    while next < transcript.endIndex, shown != expected, expected.hasPrefix(shown),
+      continues(transcript[next])
+    {
+      shown += normalise(transcript[next])
       next += 1
     }
-    guard shown.hasPrefix(expected) else { continue }
+    guard shown == expected else { continue }
     copies.count += 1
     copies.latestIsQueued = transcript[next...].prefix(while: continues)
       .contains { agentText($0).hasPrefix("⎿Queued") }
@@ -303,19 +298,19 @@ func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDeliv
   }
   let draft = agentText(before.text)
   if !pane.seesCursor, !pane.hidden, !draft.isEmpty { throw NeedsShowing(block: .textInBox) }
-  if before.holdsDraft { throw DraftInPromptBox() }
+  // A literal "[" at the start of a message must not authorise probing a visible draft.
+  if before.holdsDraft || (!pane.hidden && before.mayBeHint) { throw DraftInPromptBox() }
   let earlierCopies = submittedCopies(rawText: seen.rawText, box: before, message: message).count
 
   // The space ends any @file or \ at the end of the message, where Return would pick a
   // suggestion or start a new line instead of submitting.
   var remaining = Substring(message + " ")
-  if before.mayBeHint || !pane.seesCursor {
+  if !pane.seesCursor {
     // A hint disappears at the first character. A draft takes it in, so take it back out.
     // Without the cursor, this also proves that the box is what receives the input.
     let first = String(remaining.first!)
     // The test character can be swapped for the message only where the user cannot be typing.
     let typed = pane.hidden ? promptProbe : first
-    if !draft.isEmpty, typed != promptProbe { throw DraftInPromptBox() }
     let expected = agentText(typed)
     if draft == expected { throw DraftInPromptBox() }
     try pane.type(typed)
@@ -336,7 +331,7 @@ func deliverPrompt(_ message: String, to pane: PromptPane) throws -> PromptDeliv
       // While the tab is showing, anything unexpected may be the user's typing, which a
       // backspace would damage. While it is hidden, a backspace undoes exactly one character
       // even if it was typed out of sight or taken as a command.
-      guard pane.hidden || shown == expected + draft else { throw PromptNotShown() }
+      guard pane.hidden else { throw PromptNotShown() }
       try pane.backspace()
       guard shows(draft, within: 1) else { throw PromptNotShown() }
       typedCharacterCount = 0

@@ -444,20 +444,27 @@ describe("compactOutput validation and projection", () => {
 
   describe("prompt", () => {
     const prompt = {
-      from: "build agent",
-      message:
-        "[Automated message from build agent via iterm-ax, not typed by the user] run the tests",
+      from: null,
+      message: "run the tests",
       outcome: "started",
       boxBefore: "empty",
       boxAfter: "",
     };
-    const receipt = (fields = {}, sent = { submit: true }, pane = samplePane) =>
-      ok("prompt", {
-        inputMayHaveBeenSent: true,
-        delivery: { ...delivery, ...sent },
-        pane,
-        prompt: { ...prompt, ...fields },
-      });
+    const receipt = (
+      fields = {},
+      { text = prompt.message, from, submit = true, pane = samplePane } = {}
+    ) =>
+      ok(
+        "prompt",
+        {
+          inputMayHaveBeenSent: true,
+          delivery: { ...delivery, submit },
+          pane,
+          prompt: { ...prompt, ...fields },
+        },
+        undefined,
+        { text, from }
+      );
 
     test.each([
       ["started", "The agent has started on it."],
@@ -467,21 +474,24 @@ describe("compactOutput validation and projection", () => {
       const out = receipt({ outcome });
       expect(out.prompt.outcome).toBe(outcome);
       const text = formatOutput(out, "text");
-      expect(text).toContain(
-        `Prompted the agent in w:1001/t1/p1 as build agent: ${outcome}.`
-      );
+      expect(text).toContain(`Prompted the agent in w:1001/t1/p1: ${outcome}.`);
       expect(text).toContain(meaning);
     });
 
     test("types over a suggestion by pane id only while its tab is hidden", () => {
       const scriptedPrompt = (boxBefore, tab = hiddenTab) =>
-        ok("prompt", {
-          tab,
-          pane: byId(1),
-          inputMayHaveBeenSent: true,
-          delivery: { ...scripted, submit: true },
-          prompt: { ...prompt, boxBefore },
-        });
+        ok(
+          "prompt",
+          {
+            tab,
+            pane: byId(1),
+            inputMayHaveBeenSent: true,
+            delivery: { ...scripted, submit: true },
+            prompt: { ...prompt, boxBefore },
+          },
+          undefined,
+          { text: prompt.message }
+        );
       for (const box of ["empty", "hint"])
         expect(formatOutput(scriptedPrompt(box), "text")).toContain(
           "The tab is hidden and was not switched to."
@@ -491,32 +501,28 @@ describe("compactOutput validation and projection", () => {
         "typed over existing text"
       );
       expect(() => scriptedPrompt("draft")).toThrow("typed over existing text");
-      expect(receipt({ boxBefore: "hint" }).prompt.boxBefore).toBe("hint");
+      expect(() => receipt({ boxBefore: "hint" })).toThrow(
+        "typed over existing text"
+      );
     });
 
-    test("leaves the label out only when that was asked for", () => {
-      const plain = (fields, unlabelled = true) =>
-        ok(
-          "prompt",
-          {
-            inputMayHaveBeenSent: true,
-            delivery: { ...delivery, submit: true },
-            pane: samplePane,
-            prompt: {
-              ...prompt,
-              from: null,
-              message: "run the tests",
-              ...fields,
-            },
-          },
-          undefined,
-          { unlabelled }
-        );
-      expect(formatOutput(plain(), "text")).toContain(
-        "Prompted the agent in w:1001/t1/p1 without a label: started."
+    test("keeps an optional sender in the receipt only", () => {
+      const from = "build agent";
+      const out = receipt({ from }, { from });
+      expect(out.prompt).toEqual({ ...prompt, from });
+      expect(formatOutput(out, "text")).toEqual(
+        formatOutput(receipt(), "text")
       );
-      expect(() => plain({}, false)).toThrow("missing its sender label");
-      expect(() => plain({ from: "build agent" })).toThrow("was not asked for");
+      expect(() => receipt({ from })).toThrow("prompt.from");
+      expect(() => receipt({}, { from })).toThrow("prompt.from");
+      expect(() =>
+        receipt({ from, message: "[build agent] run the tests" }, { from })
+      ).toThrow("prompt.message");
+    });
+
+    test("preserves a bracketed message supplied by the caller", () => {
+      const text = "[docs] Run **all** the tests\nthen stop";
+      expect(receipt({ message: text }, { text }).prompt.message).toBe(text);
     });
 
     test("rejects a receipt that contradicts itself", () => {
@@ -533,15 +539,12 @@ describe("compactOutput validation and projection", () => {
         "typed over existing text"
       );
       expect(() => receipt({ outcome: "delivered" })).toThrow("prompt.outcome");
-      expect(() => receipt({ message: "run the tests" })).toThrow(
-        "missing its sender label"
-      );
-      expect(() => receipt({ from: "someone else" })).toThrow(
-        "missing its sender label"
+      expect(() => receipt({ message: "[extra] run the tests" })).toThrow(
+        "prompt.message"
       );
       expect(() => receipt({}, { submit: false })).toThrow("was not submitted");
       expect(() =>
-        receipt({}, undefined, { ...samplePane, focused: false })
+        receipt({}, { pane: { ...samplePane, focused: false } })
       ).toThrow("was not verified as focused");
     });
   });

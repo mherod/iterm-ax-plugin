@@ -260,15 +260,14 @@ struct NativeCommand {
   let submit: Bool
   let allowClipboard: Bool
   var tabMatch: String? = nil
-  // Set for prompt only, and nil there when the message carries no label.
+  // Optional receipt metadata. Never type the sender into the pane.
   var promptSender: String? = nil
   // Set for wait only.
   var waitSeconds: Int? = nil
 
   // What prompt types, or nil for every other command.
   var promptMessage: String? {
-    guard operation == "prompt", let text else { return nil }
-    return promptSender.map { labelledPrompt(text, from: $0) } ?? text
+    operation == "prompt" ? text : nil
   }
 }
 
@@ -331,7 +330,6 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   var allowClipboard = false
   var tabMatch: String?
   var sender: String?
-  var unlabelled = false
   var waitSeconds: Int?
   var seen = Set<String>()
 
@@ -360,7 +358,8 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
     } else if flag.hasPrefix("--from=") {
       sender = try validatePromptSender(String(flag.dropFirst("--from=".count)))
     } else if flag == "--no-label" {
-      unlabelled = true
+      // Compatibility with callers that explicitly requested plain text.
+      try require(op == "prompt", "--no-label requires prompt")
     } else if flag == "--visible" {
       visible = true
     } else if flag.hasPrefix("--tail=") {
@@ -429,8 +428,8 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   }
   try require(tabMatch == nil || op == "tabs", "--match requires tabs")
   try require(sender == nil || op == "prompt", "--from requires prompt")
-  try require(!unlabelled || op == "prompt", "--no-label requires prompt")
-  try require(!unlabelled || sender == nil, "--no-label cannot be combined with --from")
+  try require(
+    !seen.contains("--no-label") || sender == nil, "--no-label cannot be combined with --from")
   try require(waitSeconds == nil || op == "wait", "--timeout requires wait")
   if op == "wait" {
     try require(
@@ -489,7 +488,6 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
   } else if op == "prompt" {
     try require(text != nil, "prompt requires --text=TEXT")
     text = try validatePromptText(text!)
-    if unlabelled { try validateUnlabelledPrompt(text!) }
     try require(
       !submit && !allowClipboard,
       "prompt always types and submits; omit --submit and --allow-clipboard")
@@ -532,7 +530,7 @@ func parseNativeArguments(_ rawArguments: [String]) throws -> NativeCommand {
     allPanes: allPanes, ignoreCase: ignoreCase, contextLines: contextLines,
     searchLimit: searchLimit, pages: pages, text: text, submit: submit || op == "prompt",
     allowClipboard: allowClipboard, tabMatch: tabMatch,
-    promptSender: op == "prompt" && !unlabelled ? sender ?? defaultPromptSender : nil,
+    promptSender: sender,
     waitSeconds: op == "wait" ? waitSeconds ?? defaultWaitSeconds : nil)
 }
 

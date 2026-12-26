@@ -64,7 +64,7 @@ const SEAM_CASES = [
   ["prompt", "--text=run the tests"],
   [
     "prompt",
-    "--text=/clear\nline two",
+    "--text=Explain /clear\nline two",
     "--from=build agent",
     "--window=w:1001",
     "--tab=t2",
@@ -508,21 +508,28 @@ do {
   check(unseen([rule, "❯", rule] + Array(repeating: "$ make", count: 11)) == nil, "a box left behind further up is not in use")
   check(unseen(["~/project", "❯"]) == nil && unseen([rule, rule]) == nil && unseen([rule]) == nil && unseen([]) == nil, "nothing else is a box")
 
-  let message = labelledPrompt("Run **all** the tests\nthen stop", from: "build agent")
-  let sent = ["❯ [Automated message from build agent via iterm-ax,", "  not typed by the user] Run all the tests", "  then stop"]
-  func sighting(_ transcript: [String], _ shown: [String], earlier: Int = 0) -> PromptSighting {
+  let command = try parseNativeArguments(["prompt", "--text=Run **all** the tests\nthen stop"])
+  let message = command.promptMessage!
+  check(command.submit && command.promptSender == nil, "prompt submits with no default sender")
+  check(message == "Run **all** the tests\nthen stop", "prompt adds nothing to the message")
+  let sent = ["❯ Run all the tests", "  then stop"]
+  func sighting(_ transcript: [String], _ shown: [String], earlier: Int = 0, matching: String? = nil) -> PromptSighting {
     let lines = transcript + [rule] + shown + [rule]
     return sightPrompt(
       rawText: lines.joined(separator: "\n"),
       box: box(lines, line: transcript.count + 1 + shown.count, column: shown.last!.utf16.count),
-      message: message, earlierCopies: earlier)
+      message: matching ?? message, earlierCopies: earlier)
   }
   check(sighting(sent + ["", "⏺ Working"], ["❯ "]) == .submitted(.started), "a rendered copy in the transcript has started")
+  check(sighting(["❯ Go ahead"], ["❯ "], matching: "Go") == .unclear, "a longer message is not a short prompt")
+  check(sighting(["❯ Go"], ["❯ "], matching: "Go") == .submitted(.started), "a short prompt matches on its own")
+  check(sighting(["❯ Another message"], ["❯ "], matching: "👍") == .unclear, "an emoji cannot match arbitrary transcript text")
+  check(sighting(["❯ 👍"], ["❯ "], matching: "👍") == .submitted(.started), "an emoji can confirm its own delivery")
   let queued = sent + ["  ⎿  Queued · ctrl+enter to send now", "", "✽ Working"]
   check(sighting(queued, ["❯ "]) == .submitted(.queued), "the queue mark is recognised")
   check(sighting(sent + ["", "⏺ Done", ""], ["❯ "], earlier: 1) == .unclear, "an identical earlier prompt is not this one")
   check(sighting(sent + ["", "⏺ Done", ""] + queued, ["❯ "], earlier: 1) == .submitted(.queued), "the newest copy decides")
-  check(sighting(["⏺ ready"], ["❯ [Automated message from build agent via iterm-ax, not typed by", "  the user] Run **all** the tests", "  then stop"]) == .inBox, "wrapped text still in the box")
+  check(sighting(["⏺ ready"], ["❯ Run **all**", "  the tests", "  then stop"]) == .inBox, "wrapped text still in the box")
   check(sighting(["⏺ ready"], ["❯ "]) == .unclear, "a missing message is not reported as delivered")
   check(sighting(sent, ["❯ the user types"]) == .unclear, "new typing in the box settles nothing")
   check(sightPrompt(rawText: "", box: nil, message: message, earlierCopies: 0) == .unclear, "no box settles nothing")
@@ -588,7 +595,8 @@ do {
     agent.suggestion = suggestion
     let delivery = try deliverPrompt(message, to: agent.pane())
     check(delivery.outcome == .started && delivery.boxBefore == (suggestion.isEmpty ? "empty" : "hint"), "a hidden agent takes the message over its suggestion")
-    check(agent.log == ["type", "type", "submit"], "one character goes first and Return is pressed once")
+    check(agent.log == ["type", "backspace", "type", "submit"], "the hidden probe is removed and Return is pressed once")
+    check(agent.transcript.last == "❯ Run **all** the tests\n  then stop ", "only the requested message reaches the agent")
   }
   for cursor in [0, 6, 21] {
     let agent = FakeAgent("check the tests\nplease", cursor: cursor)
@@ -607,43 +615,48 @@ do {
   interrupted.asksWhenTyped = true
   check(interrupted.refusal(message) is PromptNotShown && !interrupted.log.contains("submit"), "a question that appears is not answered")
   let shared = FakeAgent()
-  shared.suggestion = "Try \"fix the tests\""
   shared.userAdds = "x"
-  check(shared.refusal(seesCursor: true, hidden: false, message) is PromptNotShown && shared.log == ["type"], "a backspace never removes what the user typed")
+  check(shared.refusal(hidden: false, message) is PromptNotShown && shared.log == ["type"], "a backspace never removes what the user typed")
   typedCharacterCount = 0
 
-  // Without a label, the message itself is the first thing in the box.
-  let plain = "Do the tests\nthen stop"
+  // A caller can still record a sender without changing the text in the pane.
+  let named = try parseNativeArguments(["prompt", "--text=Do the tests\nthen stop", "--from=build agent"])
+  let plain = named.promptMessage!
+  check(named.promptSender == "build agent" && plain == "Do the tests\nthen stop", "sender stays in the receipt")
   for (suggestion, hidden) in [("", true), ("Try \"fix the tests\"", true), ("", false)] {
     let agent = FakeAgent()
     agent.suggestion = suggestion
-    check(try deliverPrompt(plain, to: agent.pane(hidden: hidden)).outcome == .started, "a message without a label is delivered")
+    check(try deliverPrompt(plain, to: agent.pane(hidden: hidden)).outcome == .started, "a message with sender metadata is delivered")
     check(agent.transcript.last == "❯ Do the tests\n  then stop ", "the test character is not left in the message")
     check(agent.log == (hidden ? ["type", "backspace", "type", "submit"] : ["type", "type", "submit"]), "nothing is taken back out where the user may be typing")
   }
   let emoji = FakeAgent()
   check(try deliverPrompt("⚠️ Check the tests", to: emoji.pane(hidden: false)).outcome == .started, "a first character that is shown differently is still recognised")
-  for cursor in [0, 6, 21] {
-    let agent = FakeAgent("check the tests\nplease", cursor: cursor)
-    check((agent.refusal(plain) as? DraftInPromptBox)?.tested == true, "a hidden draft stops a message without a label")
-    check(agent.text == "check the tests\nplease" && agent.cursor == cursor, "that draft is left as it was")
-  }
+  let bracketed = FakeAgent()
+  check(try deliverPrompt("[docs] Check the tests", to: bracketed.pane()).outcome == .started, "a leading bracket belongs to the message")
+  check(bracketed.transcript.last == "❯ [docs] Check the tests " && bracketed.log == ["type", "type", "submit"], "the first bracket appears exactly once")
+  let focused = FakeAgent()
+  check(try deliverPrompt(message, to: focused.pane(seesCursor: true, hidden: false)).outcome == .started, "the focused pane takes the message")
+  check(focused.transcript.last == "❯ Run **all** the tests\n  then stop " && focused.log == ["type", "submit"], "no probe or prefix in a focused empty box")
   let normal = FakeAgent("check the tests")
   normal.normalMode = true
   check(normal.refusal(plain) is PromptBoxNotTyping && normal.text == "check the tests", "a letter never reaches a draft in vim's normal mode")
   let suggested = FakeAgent()
   suggested.suggestion = "Try \"fix the tests\""
   check((suggested.refusal(seesCursor: true, hidden: false, plain) as? DraftInPromptBox)?.tested == false && suggested.log.isEmpty, "text in a box that is showing is not tested with a letter")
+  let atStart = FakeAgent("unfinished draft", cursor: 0)
+  check(atStart.refusal(seesCursor: true, hidden: false, "[docs] Check the tests") is DraftInPromptBox && atStart.log.isEmpty, "a literal bracket never probes a visible draft")
   typedCharacterCount = 0
-  for bad in ["/clear", "!ls", "# note", "&task", "?", "@file", ":q", "\\\\x", "exit", "QUIT"] {
-    do { try validateUnlabelledPrompt(bad); fatalError("command accepted without a label") }
-    catch { check(error is Failure, "a command cannot go without a label") }
+  for bad in [" /clear", "!ls", "# note", "&task", "?", "@file", ":q", "\\\\x", "exit", "QUIT "] {
+    for flags in [[], ["--from=build agent"], ["--no-label"]] {
+      do { _ = try parseNativeArguments(["prompt", "--text=" + bad] + flags); fatalError("command accepted as a prompt") }
+      catch { check(error is Failure, "prompt refuses agent commands with every sender option") }
+    }
   }
-  for good in ["Continue", "exit the loop early", "- run the tests", "Fix #12 and /docs"] { try validateUnlabelledPrompt(good) }
+  for good in ["Continue", "exit the loop early", "- run the tests", "Fix #12 and /docs"] { check(try validatePromptText(good) == good, "ordinary text is preserved") }
   let bare = try parseNativeArguments(["prompt", "--text= Run the tests ", "--no-label"])
   check(bare.submit && bare.promptSender == nil && bare.promptMessage == "Run the tests", "--no-label sends the text alone")
 
-  check(labelledPrompt("/clear", from: defaultPromptSender).hasPrefix("[Automated message from another agent"), "text is never run as an agent command")
   check(try validatePromptText("  keep me \n") == "keep me", "surrounding whitespace removed")
   for bad in ["", " \n ", "a\tb", "bell\u{7}"] {
     do { _ = try validatePromptText(bad); fatalError("prompt text accepted") }
@@ -651,11 +664,8 @@ do {
   }
   for bad in ["", " padded", "a]b", "two\nlines", String(repeating: "x", count: 61)] {
     do { _ = try validatePromptSender(bad); fatalError("sender accepted") }
-    catch { check(error is Failure, "a sender cannot break out of its label") }
+    catch { check(error is Failure, "invalid sender metadata rejected") }
   }
-  let command = try parseNativeArguments(["prompt", "--text=hello"])
-  check(command.submit && command.promptSender == defaultPromptSender, "prompt submits under a default sender")
-  check(command.promptMessage == labelledPrompt("hello", from: defaultPromptSender), "a prompt is labelled unless asked otherwise")
   for bad in [["prompt"], ["prompt", "--text=a", "--submit"], ["prompt", "--text=a", "--allow-clipboard"], ["send", "--text=a", "--from=x"], ["send", "--text=a", "--no-label"], ["prompt", "--text=a", "--no-label", "--from=x"], ["prompt", "--text=/clear", "--no-label"]] {
     do { _ = try parseNativeArguments(bad); fatalError("invalid prompt arguments accepted") }
     catch { check(error is Failure, "invalid prompt arguments rejected") }

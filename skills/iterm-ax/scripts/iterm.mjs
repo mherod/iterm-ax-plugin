@@ -78,10 +78,9 @@ try {
       "--interaction=foreground waits for a pause in typing, borrows focus and hands it back.",
       "new-window, new-tab, split, --allow-clipboard and moving between split panes need iTerm2 in front.",
       "",
-      "prompt gives a message to a coding agent such as Claude Code. It stops if the prompt box holds",
-      "a draft or the agent is asking a question, labels the message as automated (--from names the",
-      "sender), submits it and reports started, queued or unconfirmed. --no-label leaves the label out,",
-      "and refuses text that the agent would run as a command.",
+      "prompt sends only the message text to Claude Code and reports started, queued or unconfirmed.",
+      "It stops for drafts, questions and text the agent would run as a command. --from records a",
+      "sender in the JSON receipt only. Older callers may still pass --no-label.",
       "",
       "wait returns once a pane needs someone: finished (a shell prompt with nothing running), idle (the",
       "agent stopped), question (the agent asks something), closed or timed-out. It needs a pane, tab or",
@@ -187,9 +186,7 @@ try {
         args[0],
         args[1] ?? null,
         parsed.paneRef,
-        {
-          unlabelled: parsed.unlabelled,
-        }
+        parsed
       );
       const compact = programs ? attachPrograms(observed, programs) : observed;
       const rendered = formatOutput(compact, format, receipt);

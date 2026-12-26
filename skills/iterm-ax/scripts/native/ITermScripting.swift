@@ -123,7 +123,8 @@ struct PaneNotReached: GuidedError {
     case .key:
       return
         "If the user agrees, switch to its tab with switch-tab, run panes and use its pN reference."
-    case .textInBox: return "Run panes for that tab, then rerun with the pane's pN reference."
+    case .textInBox:
+      return "Read the pane and wait until the prompt box is empty before trying again."
     default: return "Rerun the same command. If it stops again, run tabs --processes."
     }
   }

@@ -271,7 +271,7 @@ function projectTyped(value) {
 const visibleText = (value) => value.replace(/[\s\0\ufe0f]/g, "");
 
 // Checks the helper's account of a prompt against the text it says it saw.
-function projectPrompt(value, delivery, tab, unlabelled) {
+function projectPrompt(value, delivery, tab, request) {
   asObject(value, "prompt");
   const from = asString(value.from, "prompt.from", true);
   const message = asString(value.message, "prompt.message");
@@ -282,25 +282,19 @@ function projectPrompt(value, delivery, tab, unlabelled) {
     ["started", "queued", "unconfirmed"].includes(outcome),
     "prompt.outcome"
   );
-  // AppleScript does not show the cursor. Text in a box is tested by typing only while its tab
-  // is hidden, because the user could be typing in one that is showing.
+  // Only a hidden tab can be probed to distinguish a suggestion from a draft.
   requireField(
     boxBefore === "empty" ||
       (boxBefore === "hint" &&
-        (delivery.method !== "applescript" || !tab.active)),
+        delivery.method === "applescript" &&
+        !tab.active),
     "prompt was typed over existing text"
   );
   requireField(delivery.submit === true, "prompt was not submitted");
+  requireField(message === request.text, "prompt.message differs from --text");
   requireField(
-    unlabelled ||
-      message.startsWith(
-        `[Automated message from ${from} via iterm-ax, not typed by the user] `
-      ),
-    "prompt is missing its sender label"
-  );
-  requireField(
-    !unlabelled || from === null,
-    "prompt has a sender label that was not asked for"
+    from === (request.from ?? null),
+    "prompt.from differs from --from"
   );
   requireField(
     outcome === "unconfirmed" ||
@@ -417,7 +411,7 @@ export function compactOutput(
   expectedOperation,
   requested = null,
   asked = null,
-  { unlabelled = false } = {}
+  request = {}
 ) {
   asObject(receipt, "receipt");
   const operation = receipt.operation ?? expectedOperation;
@@ -969,7 +963,7 @@ export function compactOutput(
       tab,
       pane,
       ...(operation === "prompt"
-        ? { prompt: projectPrompt(receipt.prompt, delivery, tab, unlabelled) }
+        ? { prompt: projectPrompt(receipt.prompt, delivery, tab, request) }
         : {}),
       inputMayHaveBeenSent: asBool(
         receipt.inputMayHaveBeenSent,
